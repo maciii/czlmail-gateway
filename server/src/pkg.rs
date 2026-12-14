@@ -1,5 +1,6 @@
 //! Shared libraries, ported from Go `pkg/*`.
 
+pub mod crypto;
 pub mod imapc;
 pub mod jmapserver;
 pub mod netx;
