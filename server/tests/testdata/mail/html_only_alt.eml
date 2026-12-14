@@ -1,0 +1,29 @@
+From: a@example.test
+Subject: html only
+Content-Type: multipart/mixed; boundary=h
+
+--h
+Content-Type: multipart/alternative; boundary=ha
+
+--ha
+Content-Type: text/html; charset=utf-8
+
+<p>only html</p>
+--ha--
+--h
+Content-Type: image/gif
+Content-Transfer-Encoding: base64
+
+R0lGODlh
+--h
+Content-Type: text/plain; name=notes.txt
+
+notes
+--h
+Content-Type: text/calendar; method=REQUEST
+Content-Language: en, de
+Content-Location: http://example.test/c.ics
+Content-Description: invite
+
+BEGIN:VCALENDAR
+--h--

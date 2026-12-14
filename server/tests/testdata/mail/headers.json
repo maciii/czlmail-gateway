@@ -1,0 +1,979 @@
+{
+  "bodyStructure": "{\"path\":\"1\",\"type\":\"text\",\"subtype\":\"plain\",\"size\":37}",
+  "raw": {
+    "attachments": [],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyStructure": {
+      "blobId": "pefixture.1",
+      "charset": "us-ascii",
+      "cid": null,
+      "disposition": null,
+      "header:Content-Disposition:asText": null,
+      "header:Content-ID:asMessageIds": null,
+      "header:Content-Type": " text/plain",
+      "headers": [
+        {
+          "name": "Received",
+          "value": " from a by b; Mon, 2 Feb 2026 08:00:00 +0000"
+        },
+        {
+          "name": "Received",
+          "value": " from c by d; Mon, 2 Feb 2026 07:00:00 +0000"
+        },
+        {
+          "name": "From",
+          "value": " =?utf-8?q?J=C3=BCrgen?= \u003cj@example.test\u003e, broken@, \"Quoted, Name\" \u003cq@example.test\u003e"
+        },
+        {
+          "name": "To",
+          "value": " Team: x@example.test, y@example.test;, z@example.test (Zed)"
+        },
+        {
+          "name": "Cc",
+          "value": " \u003cc1@example.test\u003e"
+        },
+        {
+          "name": "Cc",
+          "value": " c2@example.test"
+        },
+        {
+          "name": "Reply-To",
+          "value": " =?x-unknown?q?abc?= \u003cr@example.test\u003e"
+        },
+        {
+          "name": "Sender",
+          "value": " \"Bob \\\"B\\\"\" \u003cbob@example.test\u003e"
+        },
+        {
+          "name": "Subject",
+          "value": " =?utf-8?B?5Lit?= =?utf-8?B?5paH?= plain =?iso-8859-1?q?caf=E9?="
+        },
+        {
+          "name": "Comments",
+          "value": " =?bogus?q?x?= stays"
+        },
+        {
+          "name": "Date",
+          "value": " 2 Feb 26 08:00 GMT"
+        },
+        {
+          "name": "Message-ID",
+          "value": " \u003cid1@example.test\u003e \u003cid2@example.test\u003e"
+        },
+        {
+          "name": "References",
+          "value": " \u003ca@x\u003e junk \u003cb@y\u003e"
+        },
+        {
+          "name": "List-Unsubscribe",
+          "value": " \u003cmailto:u@example.test?subject=unsub\u003e,\r\n \u003chttps://example.test/u?a=1\u0026b=2\u003e"
+        },
+        {
+          "name": "X-Folded",
+          "value": " first\r\n\tsecond\r\n  third"
+        },
+        {
+          "name": "X-Empty",
+          "value": ""
+        },
+        {
+          "name": "X-Utf8",
+          "value": " Grüße ÿþ raw"
+        },
+        {
+          "name": "Content-Type",
+          "value": " text/plain"
+        }
+      ],
+      "language": null,
+      "location": null,
+      "name": null,
+      "partId": "1",
+      "size": 37,
+      "type": "text/plain"
+    },
+    "bodyValues": {
+      "1": {
+        "value": "plain ascii body with 8bit: Grüße\r\n",
+        "isEncodingProblem": false,
+        "isTruncated": false
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "header:Cc:asAddresses:all": [
+      [
+        {
+          "name": null,
+          "email": "c1@example.test"
+        }
+      ],
+      [
+        {
+          "name": null,
+          "email": "c2@example.test"
+        }
+      ]
+    ],
+    "header:Comments:asText": "=?bogus?q?x?= stays",
+    "header:Date:asDate": "2026-02-02T08:00:00Z",
+    "header:From:asAddresses": [
+      {
+        "name": "Jürgen",
+        "email": "j@example.test"
+      }
+    ],
+    "header:List-Unsubscribe:asURLs": [
+      "mailto:u@example.test?subject=unsub",
+      "https://example.test/u?a=1\u0026b=2"
+    ],
+    "header:Message-ID:asMessageIds": [
+      "id1@example.test",
+      "id2@example.test"
+    ],
+    "header:Received:all": [
+      " from a by b; Mon, 2 Feb 2026 08:00:00 +0000",
+      " from c by d; Mon, 2 Feb 2026 07:00:00 +0000"
+    ],
+    "header:References:asMessageIds": [
+      "a@x",
+      "b@y"
+    ],
+    "header:Reply-To:asAddresses": [],
+    "header:Sender:asAddresses": [
+      {
+        "name": "Bob \"B\"",
+        "email": "bob@example.test"
+      }
+    ],
+    "header:Subject": " =?utf-8?B?5Lit?= =?utf-8?B?5paH?= plain =?iso-8859-1?q?caf=E9?=",
+    "header:Subject:asText": "中文 plain café",
+    "header:To:asGroupedAddresses": [
+      {
+        "name": null,
+        "addresses": [
+          {
+            "name": null,
+            "email": "x@example.test"
+          },
+          {
+            "name": null,
+            "email": "y@example.test"
+          },
+          {
+            "name": "Zed",
+            "email": "z@example.test"
+          }
+        ]
+      }
+    ],
+    "header:X-D1:asDate": null,
+    "header:X-D2:asDate": null,
+    "header:X-D3:asDate": null,
+    "header:X-D4:asDate": null,
+    "header:X-D5:asDate": null,
+    "header:X-D6:asDate": null,
+    "header:X-Empty": "",
+    "header:X-Folded": " first\r\n\tsecond\r\n  third",
+    "header:X-Folded:asText": "first\tsecond  third",
+    "header:X-Missing:all": [],
+    "header:X-Missing:asText": null,
+    "header:X-Utf8:asText": "Grüße ÿþ raw",
+    "headers": [
+      {
+        "name": "Received",
+        "value": " from a by b; Mon, 2 Feb 2026 08:00:00 +0000"
+      },
+      {
+        "name": "Received",
+        "value": " from c by d; Mon, 2 Feb 2026 07:00:00 +0000"
+      },
+      {
+        "name": "From",
+        "value": " =?utf-8?q?J=C3=BCrgen?= \u003cj@example.test\u003e, broken@, \"Quoted, Name\" \u003cq@example.test\u003e"
+      },
+      {
+        "name": "To",
+        "value": " Team: x@example.test, y@example.test;, z@example.test (Zed)"
+      },
+      {
+        "name": "Cc",
+        "value": " \u003cc1@example.test\u003e"
+      },
+      {
+        "name": "Cc",
+        "value": " c2@example.test"
+      },
+      {
+        "name": "Reply-To",
+        "value": " =?x-unknown?q?abc?= \u003cr@example.test\u003e"
+      },
+      {
+        "name": "Sender",
+        "value": " \"Bob \\\"B\\\"\" \u003cbob@example.test\u003e"
+      },
+      {
+        "name": "Subject",
+        "value": " =?utf-8?B?5Lit?= =?utf-8?B?5paH?= plain =?iso-8859-1?q?caf=E9?="
+      },
+      {
+        "name": "Comments",
+        "value": " =?bogus?q?x?= stays"
+      },
+      {
+        "name": "Date",
+        "value": " 2 Feb 26 08:00 GMT"
+      },
+      {
+        "name": "Message-ID",
+        "value": " \u003cid1@example.test\u003e \u003cid2@example.test\u003e"
+      },
+      {
+        "name": "References",
+        "value": " \u003ca@x\u003e junk \u003cb@y\u003e"
+      },
+      {
+        "name": "List-Unsubscribe",
+        "value": " \u003cmailto:u@example.test?subject=unsub\u003e,\r\n \u003chttps://example.test/u?a=1\u0026b=2\u003e"
+      },
+      {
+        "name": "X-Folded",
+        "value": " first\r\n\tsecond\r\n  third"
+      },
+      {
+        "name": "X-Empty",
+        "value": ""
+      },
+      {
+        "name": "X-Utf8",
+        "value": " Grüße ÿþ raw"
+      },
+      {
+        "name": "Content-Type",
+        "value": " text/plain"
+      }
+    ],
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain",
+        "headers": [
+          {
+            "name": "Received",
+            "value": " from a by b; Mon, 2 Feb 2026 08:00:00 +0000"
+          },
+          {
+            "name": "Received",
+            "value": " from c by d; Mon, 2 Feb 2026 07:00:00 +0000"
+          },
+          {
+            "name": "From",
+            "value": " =?utf-8?q?J=C3=BCrgen?= \u003cj@example.test\u003e, broken@, \"Quoted, Name\" \u003cq@example.test\u003e"
+          },
+          {
+            "name": "To",
+            "value": " Team: x@example.test, y@example.test;, z@example.test (Zed)"
+          },
+          {
+            "name": "Cc",
+            "value": " \u003cc1@example.test\u003e"
+          },
+          {
+            "name": "Cc",
+            "value": " c2@example.test"
+          },
+          {
+            "name": "Reply-To",
+            "value": " =?x-unknown?q?abc?= \u003cr@example.test\u003e"
+          },
+          {
+            "name": "Sender",
+            "value": " \"Bob \\\"B\\\"\" \u003cbob@example.test\u003e"
+          },
+          {
+            "name": "Subject",
+            "value": " =?utf-8?B?5Lit?= =?utf-8?B?5paH?= plain =?iso-8859-1?q?caf=E9?="
+          },
+          {
+            "name": "Comments",
+            "value": " =?bogus?q?x?= stays"
+          },
+          {
+            "name": "Date",
+            "value": " 2 Feb 26 08:00 GMT"
+          },
+          {
+            "name": "Message-ID",
+            "value": " \u003cid1@example.test\u003e \u003cid2@example.test\u003e"
+          },
+          {
+            "name": "References",
+            "value": " \u003ca@x\u003e junk \u003cb@y\u003e"
+          },
+          {
+            "name": "List-Unsubscribe",
+            "value": " \u003cmailto:u@example.test?subject=unsub\u003e,\r\n \u003chttps://example.test/u?a=1\u0026b=2\u003e"
+          },
+          {
+            "name": "X-Folded",
+            "value": " first\r\n\tsecond\r\n  third"
+          },
+          {
+            "name": "X-Empty",
+            "value": ""
+          },
+          {
+            "name": "X-Utf8",
+            "value": " Grüße ÿþ raw"
+          },
+          {
+            "name": "Content-Type",
+            "value": " text/plain"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 37,
+        "type": "text/plain"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 838,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain",
+        "headers": [
+          {
+            "name": "Received",
+            "value": " from a by b; Mon, 2 Feb 2026 08:00:00 +0000"
+          },
+          {
+            "name": "Received",
+            "value": " from c by d; Mon, 2 Feb 2026 07:00:00 +0000"
+          },
+          {
+            "name": "From",
+            "value": " =?utf-8?q?J=C3=BCrgen?= \u003cj@example.test\u003e, broken@, \"Quoted, Name\" \u003cq@example.test\u003e"
+          },
+          {
+            "name": "To",
+            "value": " Team: x@example.test, y@example.test;, z@example.test (Zed)"
+          },
+          {
+            "name": "Cc",
+            "value": " \u003cc1@example.test\u003e"
+          },
+          {
+            "name": "Cc",
+            "value": " c2@example.test"
+          },
+          {
+            "name": "Reply-To",
+            "value": " =?x-unknown?q?abc?= \u003cr@example.test\u003e"
+          },
+          {
+            "name": "Sender",
+            "value": " \"Bob \\\"B\\\"\" \u003cbob@example.test\u003e"
+          },
+          {
+            "name": "Subject",
+            "value": " =?utf-8?B?5Lit?= =?utf-8?B?5paH?= plain =?iso-8859-1?q?caf=E9?="
+          },
+          {
+            "name": "Comments",
+            "value": " =?bogus?q?x?= stays"
+          },
+          {
+            "name": "Date",
+            "value": " 2 Feb 26 08:00 GMT"
+          },
+          {
+            "name": "Message-ID",
+            "value": " \u003cid1@example.test\u003e \u003cid2@example.test\u003e"
+          },
+          {
+            "name": "References",
+            "value": " \u003ca@x\u003e junk \u003cb@y\u003e"
+          },
+          {
+            "name": "List-Unsubscribe",
+            "value": " \u003cmailto:u@example.test?subject=unsub\u003e,\r\n \u003chttps://example.test/u?a=1\u0026b=2\u003e"
+          },
+          {
+            "name": "X-Folded",
+            "value": " first\r\n\tsecond\r\n  third"
+          },
+          {
+            "name": "X-Empty",
+            "value": ""
+          },
+          {
+            "name": "X-Utf8",
+            "value": " Grüße ÿþ raw"
+          },
+          {
+            "name": "Content-Type",
+            "value": " text/plain"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 37,
+        "type": "text/plain"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  },
+  "structure": {
+    "attachments": [],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyStructure": {
+      "blobId": "pefixture.1",
+      "charset": "us-ascii",
+      "cid": null,
+      "disposition": null,
+      "header:Content-Disposition:asText": null,
+      "header:Content-ID:asMessageIds": null,
+      "header:Content-Type": " text/plain",
+      "headers": [
+        {
+          "name": "Received",
+          "value": " from a by b; Mon, 2 Feb 2026 08:00:00 +0000"
+        },
+        {
+          "name": "Received",
+          "value": " from c by d; Mon, 2 Feb 2026 07:00:00 +0000"
+        },
+        {
+          "name": "From",
+          "value": " =?utf-8?q?J=C3=BCrgen?= \u003cj@example.test\u003e, broken@, \"Quoted, Name\" \u003cq@example.test\u003e"
+        },
+        {
+          "name": "To",
+          "value": " Team: x@example.test, y@example.test;, z@example.test (Zed)"
+        },
+        {
+          "name": "Cc",
+          "value": " \u003cc1@example.test\u003e"
+        },
+        {
+          "name": "Cc",
+          "value": " c2@example.test"
+        },
+        {
+          "name": "Reply-To",
+          "value": " =?x-unknown?q?abc?= \u003cr@example.test\u003e"
+        },
+        {
+          "name": "Sender",
+          "value": " \"Bob \\\"B\\\"\" \u003cbob@example.test\u003e"
+        },
+        {
+          "name": "Subject",
+          "value": " =?utf-8?B?5Lit?= =?utf-8?B?5paH?= plain =?iso-8859-1?q?caf=E9?="
+        },
+        {
+          "name": "Comments",
+          "value": " =?bogus?q?x?= stays"
+        },
+        {
+          "name": "Date",
+          "value": " 2 Feb 26 08:00 GMT"
+        },
+        {
+          "name": "Message-ID",
+          "value": " \u003cid1@example.test\u003e \u003cid2@example.test\u003e"
+        },
+        {
+          "name": "References",
+          "value": " \u003ca@x\u003e junk \u003cb@y\u003e"
+        },
+        {
+          "name": "List-Unsubscribe",
+          "value": " \u003cmailto:u@example.test?subject=unsub\u003e,\r\n \u003chttps://example.test/u?a=1\u0026b=2\u003e"
+        },
+        {
+          "name": "X-Folded",
+          "value": " first\r\n\tsecond\r\n  third"
+        },
+        {
+          "name": "X-Empty",
+          "value": ""
+        },
+        {
+          "name": "X-Utf8",
+          "value": " Grüße ÿþ raw"
+        },
+        {
+          "name": "Content-Type",
+          "value": " text/plain"
+        }
+      ],
+      "language": null,
+      "location": null,
+      "name": null,
+      "partId": "1",
+      "size": 37,
+      "type": "text/plain"
+    },
+    "bodyValues": {
+      "1": {
+        "value": "plain ascii body with 8bit: Grüße\r\n",
+        "isEncodingProblem": false,
+        "isTruncated": false
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "header:Cc:asAddresses:all": [
+      [
+        {
+          "name": null,
+          "email": "c1@example.test"
+        }
+      ],
+      [
+        {
+          "name": null,
+          "email": "c2@example.test"
+        }
+      ]
+    ],
+    "header:Comments:asText": "=?bogus?q?x?= stays",
+    "header:Date:asDate": "2026-02-02T08:00:00Z",
+    "header:From:asAddresses": [
+      {
+        "name": "Jürgen",
+        "email": "j@example.test"
+      }
+    ],
+    "header:List-Unsubscribe:asURLs": [
+      "mailto:u@example.test?subject=unsub",
+      "https://example.test/u?a=1\u0026b=2"
+    ],
+    "header:Message-ID:asMessageIds": [
+      "id1@example.test",
+      "id2@example.test"
+    ],
+    "header:Received:all": [
+      " from a by b; Mon, 2 Feb 2026 08:00:00 +0000",
+      " from c by d; Mon, 2 Feb 2026 07:00:00 +0000"
+    ],
+    "header:References:asMessageIds": [
+      "a@x",
+      "b@y"
+    ],
+    "header:Reply-To:asAddresses": [],
+    "header:Sender:asAddresses": [
+      {
+        "name": "Bob \"B\"",
+        "email": "bob@example.test"
+      }
+    ],
+    "header:Subject": " =?utf-8?B?5Lit?= =?utf-8?B?5paH?= plain =?iso-8859-1?q?caf=E9?=",
+    "header:Subject:asText": "中文 plain café",
+    "header:To:asGroupedAddresses": [
+      {
+        "name": null,
+        "addresses": [
+          {
+            "name": null,
+            "email": "x@example.test"
+          },
+          {
+            "name": null,
+            "email": "y@example.test"
+          },
+          {
+            "name": "Zed",
+            "email": "z@example.test"
+          }
+        ]
+      }
+    ],
+    "header:X-D1:asDate": null,
+    "header:X-D2:asDate": null,
+    "header:X-D3:asDate": null,
+    "header:X-D4:asDate": null,
+    "header:X-D5:asDate": null,
+    "header:X-D6:asDate": null,
+    "header:X-Empty": "",
+    "header:X-Folded": " first\r\n\tsecond\r\n  third",
+    "header:X-Folded:asText": "first\tsecond  third",
+    "header:X-Missing:all": [],
+    "header:X-Missing:asText": null,
+    "header:X-Utf8:asText": "Grüße ÿþ raw",
+    "headers": [
+      {
+        "name": "Received",
+        "value": " from a by b; Mon, 2 Feb 2026 08:00:00 +0000"
+      },
+      {
+        "name": "Received",
+        "value": " from c by d; Mon, 2 Feb 2026 07:00:00 +0000"
+      },
+      {
+        "name": "From",
+        "value": " =?utf-8?q?J=C3=BCrgen?= \u003cj@example.test\u003e, broken@, \"Quoted, Name\" \u003cq@example.test\u003e"
+      },
+      {
+        "name": "To",
+        "value": " Team: x@example.test, y@example.test;, z@example.test (Zed)"
+      },
+      {
+        "name": "Cc",
+        "value": " \u003cc1@example.test\u003e"
+      },
+      {
+        "name": "Cc",
+        "value": " c2@example.test"
+      },
+      {
+        "name": "Reply-To",
+        "value": " =?x-unknown?q?abc?= \u003cr@example.test\u003e"
+      },
+      {
+        "name": "Sender",
+        "value": " \"Bob \\\"B\\\"\" \u003cbob@example.test\u003e"
+      },
+      {
+        "name": "Subject",
+        "value": " =?utf-8?B?5Lit?= =?utf-8?B?5paH?= plain =?iso-8859-1?q?caf=E9?="
+      },
+      {
+        "name": "Comments",
+        "value": " =?bogus?q?x?= stays"
+      },
+      {
+        "name": "Date",
+        "value": " 2 Feb 26 08:00 GMT"
+      },
+      {
+        "name": "Message-ID",
+        "value": " \u003cid1@example.test\u003e \u003cid2@example.test\u003e"
+      },
+      {
+        "name": "References",
+        "value": " \u003ca@x\u003e junk \u003cb@y\u003e"
+      },
+      {
+        "name": "List-Unsubscribe",
+        "value": " \u003cmailto:u@example.test?subject=unsub\u003e,\r\n \u003chttps://example.test/u?a=1\u0026b=2\u003e"
+      },
+      {
+        "name": "X-Folded",
+        "value": " first\r\n\tsecond\r\n  third"
+      },
+      {
+        "name": "X-Empty",
+        "value": ""
+      },
+      {
+        "name": "X-Utf8",
+        "value": " Grüße ÿþ raw"
+      },
+      {
+        "name": "Content-Type",
+        "value": " text/plain"
+      }
+    ],
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain",
+        "headers": [
+          {
+            "name": "Received",
+            "value": " from a by b; Mon, 2 Feb 2026 08:00:00 +0000"
+          },
+          {
+            "name": "Received",
+            "value": " from c by d; Mon, 2 Feb 2026 07:00:00 +0000"
+          },
+          {
+            "name": "From",
+            "value": " =?utf-8?q?J=C3=BCrgen?= \u003cj@example.test\u003e, broken@, \"Quoted, Name\" \u003cq@example.test\u003e"
+          },
+          {
+            "name": "To",
+            "value": " Team: x@example.test, y@example.test;, z@example.test (Zed)"
+          },
+          {
+            "name": "Cc",
+            "value": " \u003cc1@example.test\u003e"
+          },
+          {
+            "name": "Cc",
+            "value": " c2@example.test"
+          },
+          {
+            "name": "Reply-To",
+            "value": " =?x-unknown?q?abc?= \u003cr@example.test\u003e"
+          },
+          {
+            "name": "Sender",
+            "value": " \"Bob \\\"B\\\"\" \u003cbob@example.test\u003e"
+          },
+          {
+            "name": "Subject",
+            "value": " =?utf-8?B?5Lit?= =?utf-8?B?5paH?= plain =?iso-8859-1?q?caf=E9?="
+          },
+          {
+            "name": "Comments",
+            "value": " =?bogus?q?x?= stays"
+          },
+          {
+            "name": "Date",
+            "value": " 2 Feb 26 08:00 GMT"
+          },
+          {
+            "name": "Message-ID",
+            "value": " \u003cid1@example.test\u003e \u003cid2@example.test\u003e"
+          },
+          {
+            "name": "References",
+            "value": " \u003ca@x\u003e junk \u003cb@y\u003e"
+          },
+          {
+            "name": "List-Unsubscribe",
+            "value": " \u003cmailto:u@example.test?subject=unsub\u003e,\r\n \u003chttps://example.test/u?a=1\u0026b=2\u003e"
+          },
+          {
+            "name": "X-Folded",
+            "value": " first\r\n\tsecond\r\n  third"
+          },
+          {
+            "name": "X-Empty",
+            "value": ""
+          },
+          {
+            "name": "X-Utf8",
+            "value": " Grüße ÿþ raw"
+          },
+          {
+            "name": "Content-Type",
+            "value": " text/plain"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 37,
+        "type": "text/plain"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 838,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain",
+        "headers": [
+          {
+            "name": "Received",
+            "value": " from a by b; Mon, 2 Feb 2026 08:00:00 +0000"
+          },
+          {
+            "name": "Received",
+            "value": " from c by d; Mon, 2 Feb 2026 07:00:00 +0000"
+          },
+          {
+            "name": "From",
+            "value": " =?utf-8?q?J=C3=BCrgen?= \u003cj@example.test\u003e, broken@, \"Quoted, Name\" \u003cq@example.test\u003e"
+          },
+          {
+            "name": "To",
+            "value": " Team: x@example.test, y@example.test;, z@example.test (Zed)"
+          },
+          {
+            "name": "Cc",
+            "value": " \u003cc1@example.test\u003e"
+          },
+          {
+            "name": "Cc",
+            "value": " c2@example.test"
+          },
+          {
+            "name": "Reply-To",
+            "value": " =?x-unknown?q?abc?= \u003cr@example.test\u003e"
+          },
+          {
+            "name": "Sender",
+            "value": " \"Bob \\\"B\\\"\" \u003cbob@example.test\u003e"
+          },
+          {
+            "name": "Subject",
+            "value": " =?utf-8?B?5Lit?= =?utf-8?B?5paH?= plain =?iso-8859-1?q?caf=E9?="
+          },
+          {
+            "name": "Comments",
+            "value": " =?bogus?q?x?= stays"
+          },
+          {
+            "name": "Date",
+            "value": " 2 Feb 26 08:00 GMT"
+          },
+          {
+            "name": "Message-ID",
+            "value": " \u003cid1@example.test\u003e \u003cid2@example.test\u003e"
+          },
+          {
+            "name": "References",
+            "value": " \u003ca@x\u003e junk \u003cb@y\u003e"
+          },
+          {
+            "name": "List-Unsubscribe",
+            "value": " \u003cmailto:u@example.test?subject=unsub\u003e,\r\n \u003chttps://example.test/u?a=1\u0026b=2\u003e"
+          },
+          {
+            "name": "X-Folded",
+            "value": " first\r\n\tsecond\r\n  third"
+          },
+          {
+            "name": "X-Empty",
+            "value": ""
+          },
+          {
+            "name": "X-Utf8",
+            "value": " Grüße ÿþ raw"
+          },
+          {
+            "name": "Content-Type",
+            "value": " text/plain"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 37,
+        "type": "text/plain"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  },
+  "truncated": {
+    "attachments": [],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyValues": {
+      "1": {
+        "value": "plain ascii body wit",
+        "isEncodingProblem": false,
+        "isTruncated": true
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 37,
+        "type": "text/plain"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 838,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 37,
+        "type": "text/plain"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  }
+}

@@ -1,0 +1,519 @@
+{
+  "bodyStructure": "{\"path\":\"1\",\"type\":\"text\",\"subtype\":\"plain\",\"params\":{\"charset\":\"GBK\"},\"encoding\":\"base64\",\"size\":42}",
+  "raw": {
+    "attachments": [],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyStructure": {
+      "blobId": "pefixture.1",
+      "charset": "gbk",
+      "cid": null,
+      "disposition": null,
+      "header:Content-Disposition:asText": null,
+      "header:Content-ID:asMessageIds": null,
+      "header:Content-Type": " text/plain; charset=GBK",
+      "headers": [
+        {
+          "name": "From",
+          "value": " =?gbk?B?1cXI/Q==?= \u003czhang@example.test\u003e"
+        },
+        {
+          "name": "To",
+          "value": " =?gb2312?B?wO7LxA==?= \u003cli@example.test\u003e"
+        },
+        {
+          "name": "Subject",
+          "value": " =?gbk?B?suLK1NPKvP4=?="
+        },
+        {
+          "name": "Date",
+          "value": " Mon, 2 Feb 2026 08:00:00 +0800"
+        },
+        {
+          "name": "Content-Type",
+          "value": " text/plain; charset=GBK"
+        },
+        {
+          "name": "Content-Transfer-Encoding",
+          "value": " base64"
+        }
+      ],
+      "language": null,
+      "location": null,
+      "name": null,
+      "partId": "1",
+      "size": 28,
+      "type": "text/plain"
+    },
+    "bodyValues": {
+      "1": {
+        "value": "中文邮件测试：附件在下面。\r\n",
+        "isEncodingProblem": false,
+        "isTruncated": false
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "header:Cc:asAddresses:all": [],
+    "header:Comments:asText": null,
+    "header:Date:asDate": "2026-02-02T08:00:00+08:00",
+    "header:From:asAddresses": [
+      {
+        "name": "张三",
+        "email": "zhang@example.test"
+      }
+    ],
+    "header:List-Unsubscribe:asURLs": null,
+    "header:Message-ID:asMessageIds": null,
+    "header:Received:all": [],
+    "header:References:asMessageIds": null,
+    "header:Reply-To:asAddresses": null,
+    "header:Sender:asAddresses": null,
+    "header:Subject": " =?gbk?B?suLK1NPKvP4=?=",
+    "header:Subject:asText": "测试邮件",
+    "header:To:asGroupedAddresses": [
+      {
+        "name": null,
+        "addresses": [
+          {
+            "name": "李四",
+            "email": "li@example.test"
+          }
+        ]
+      }
+    ],
+    "header:X-D1:asDate": null,
+    "header:X-D2:asDate": null,
+    "header:X-D3:asDate": null,
+    "header:X-D4:asDate": null,
+    "header:X-D5:asDate": null,
+    "header:X-D6:asDate": null,
+    "header:X-Empty": null,
+    "header:X-Folded": null,
+    "header:X-Folded:asText": null,
+    "header:X-Missing:all": [],
+    "header:X-Missing:asText": null,
+    "header:X-Utf8:asText": null,
+    "headers": [
+      {
+        "name": "From",
+        "value": " =?gbk?B?1cXI/Q==?= \u003czhang@example.test\u003e"
+      },
+      {
+        "name": "To",
+        "value": " =?gb2312?B?wO7LxA==?= \u003cli@example.test\u003e"
+      },
+      {
+        "name": "Subject",
+        "value": " =?gbk?B?suLK1NPKvP4=?="
+      },
+      {
+        "name": "Date",
+        "value": " Mon, 2 Feb 2026 08:00:00 +0800"
+      },
+      {
+        "name": "Content-Type",
+        "value": " text/plain; charset=GBK"
+      },
+      {
+        "name": "Content-Transfer-Encoding",
+        "value": " base64"
+      }
+    ],
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "gbk",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=GBK",
+        "headers": [
+          {
+            "name": "From",
+            "value": " =?gbk?B?1cXI/Q==?= \u003czhang@example.test\u003e"
+          },
+          {
+            "name": "To",
+            "value": " =?gb2312?B?wO7LxA==?= \u003cli@example.test\u003e"
+          },
+          {
+            "name": "Subject",
+            "value": " =?gbk?B?suLK1NPKvP4=?="
+          },
+          {
+            "name": "Date",
+            "value": " Mon, 2 Feb 2026 08:00:00 +0800"
+          },
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=GBK"
+          },
+          {
+            "name": "Content-Transfer-Encoding",
+            "value": " base64"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 28,
+        "type": "text/plain"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 281,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "gbk",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=GBK",
+        "headers": [
+          {
+            "name": "From",
+            "value": " =?gbk?B?1cXI/Q==?= \u003czhang@example.test\u003e"
+          },
+          {
+            "name": "To",
+            "value": " =?gb2312?B?wO7LxA==?= \u003cli@example.test\u003e"
+          },
+          {
+            "name": "Subject",
+            "value": " =?gbk?B?suLK1NPKvP4=?="
+          },
+          {
+            "name": "Date",
+            "value": " Mon, 2 Feb 2026 08:00:00 +0800"
+          },
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=GBK"
+          },
+          {
+            "name": "Content-Transfer-Encoding",
+            "value": " base64"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 28,
+        "type": "text/plain"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  },
+  "structure": {
+    "attachments": [],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyStructure": {
+      "blobId": "pefixture.1",
+      "charset": "gbk",
+      "cid": null,
+      "disposition": null,
+      "header:Content-Disposition:asText": null,
+      "header:Content-ID:asMessageIds": null,
+      "header:Content-Type": " text/plain; charset=GBK",
+      "headers": [
+        {
+          "name": "From",
+          "value": " =?gbk?B?1cXI/Q==?= \u003czhang@example.test\u003e"
+        },
+        {
+          "name": "To",
+          "value": " =?gb2312?B?wO7LxA==?= \u003cli@example.test\u003e"
+        },
+        {
+          "name": "Subject",
+          "value": " =?gbk?B?suLK1NPKvP4=?="
+        },
+        {
+          "name": "Date",
+          "value": " Mon, 2 Feb 2026 08:00:00 +0800"
+        },
+        {
+          "name": "Content-Type",
+          "value": " text/plain; charset=GBK"
+        },
+        {
+          "name": "Content-Transfer-Encoding",
+          "value": " base64"
+        }
+      ],
+      "language": null,
+      "location": null,
+      "name": null,
+      "partId": "1",
+      "size": 31,
+      "type": "text/plain"
+    },
+    "bodyValues": {
+      "1": {
+        "value": "中文邮件测试：附件在下面。\r\n",
+        "isEncodingProblem": false,
+        "isTruncated": false
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "header:Cc:asAddresses:all": [],
+    "header:Comments:asText": null,
+    "header:Date:asDate": "2026-02-02T08:00:00+08:00",
+    "header:From:asAddresses": [
+      {
+        "name": "张三",
+        "email": "zhang@example.test"
+      }
+    ],
+    "header:List-Unsubscribe:asURLs": null,
+    "header:Message-ID:asMessageIds": null,
+    "header:Received:all": [],
+    "header:References:asMessageIds": null,
+    "header:Reply-To:asAddresses": null,
+    "header:Sender:asAddresses": null,
+    "header:Subject": " =?gbk?B?suLK1NPKvP4=?=",
+    "header:Subject:asText": "测试邮件",
+    "header:To:asGroupedAddresses": [
+      {
+        "name": null,
+        "addresses": [
+          {
+            "name": "李四",
+            "email": "li@example.test"
+          }
+        ]
+      }
+    ],
+    "header:X-D1:asDate": null,
+    "header:X-D2:asDate": null,
+    "header:X-D3:asDate": null,
+    "header:X-D4:asDate": null,
+    "header:X-D5:asDate": null,
+    "header:X-D6:asDate": null,
+    "header:X-Empty": null,
+    "header:X-Folded": null,
+    "header:X-Folded:asText": null,
+    "header:X-Missing:all": [],
+    "header:X-Missing:asText": null,
+    "header:X-Utf8:asText": null,
+    "headers": [
+      {
+        "name": "From",
+        "value": " =?gbk?B?1cXI/Q==?= \u003czhang@example.test\u003e"
+      },
+      {
+        "name": "To",
+        "value": " =?gb2312?B?wO7LxA==?= \u003cli@example.test\u003e"
+      },
+      {
+        "name": "Subject",
+        "value": " =?gbk?B?suLK1NPKvP4=?="
+      },
+      {
+        "name": "Date",
+        "value": " Mon, 2 Feb 2026 08:00:00 +0800"
+      },
+      {
+        "name": "Content-Type",
+        "value": " text/plain; charset=GBK"
+      },
+      {
+        "name": "Content-Transfer-Encoding",
+        "value": " base64"
+      }
+    ],
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "gbk",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=GBK",
+        "headers": [
+          {
+            "name": "From",
+            "value": " =?gbk?B?1cXI/Q==?= \u003czhang@example.test\u003e"
+          },
+          {
+            "name": "To",
+            "value": " =?gb2312?B?wO7LxA==?= \u003cli@example.test\u003e"
+          },
+          {
+            "name": "Subject",
+            "value": " =?gbk?B?suLK1NPKvP4=?="
+          },
+          {
+            "name": "Date",
+            "value": " Mon, 2 Feb 2026 08:00:00 +0800"
+          },
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=GBK"
+          },
+          {
+            "name": "Content-Transfer-Encoding",
+            "value": " base64"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 31,
+        "type": "text/plain"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 281,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "gbk",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=GBK",
+        "headers": [
+          {
+            "name": "From",
+            "value": " =?gbk?B?1cXI/Q==?= \u003czhang@example.test\u003e"
+          },
+          {
+            "name": "To",
+            "value": " =?gb2312?B?wO7LxA==?= \u003cli@example.test\u003e"
+          },
+          {
+            "name": "Subject",
+            "value": " =?gbk?B?suLK1NPKvP4=?="
+          },
+          {
+            "name": "Date",
+            "value": " Mon, 2 Feb 2026 08:00:00 +0800"
+          },
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=GBK"
+          },
+          {
+            "name": "Content-Transfer-Encoding",
+            "value": " base64"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 31,
+        "type": "text/plain"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  },
+  "truncated": {
+    "attachments": [],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyValues": {
+      "1": {
+        "value": "中文邮件测试",
+        "isEncodingProblem": false,
+        "isTruncated": true
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "gbk",
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 28,
+        "type": "text/plain"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 281,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "gbk",
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 28,
+        "type": "text/plain"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  }
+}

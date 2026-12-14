@@ -1,0 +1,15 @@
+From: =?big5?B?s6+kcKn6?= <chen@example.test>
+Subject: =?big5?B?wWPF6aSkpOWrSKXz?=
+Content-Type: multipart/alternative; boundary=bb
+
+--bb
+Content-Type: text/plain; charset=big5
+Content-Transfer-Encoding: 8bit
+
+繁體中文內容，謝謝。
+--bb
+Content-Type: text/html; charset=big5
+Content-Transfer-Encoding: base64
+
+PHA+wWPF6aSkpOWkuq5lPC9wPg==
+--bb--

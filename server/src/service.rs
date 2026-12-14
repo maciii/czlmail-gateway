@@ -12,6 +12,7 @@ pub mod audit_mask;
 pub mod basic_auth;
 pub mod errors;
 pub mod invalidation;
+pub mod mail;
 pub mod mailindex;
 pub mod masterkey;
 pub mod metrics;

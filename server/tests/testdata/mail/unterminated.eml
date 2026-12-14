@@ -1,0 +1,13 @@
+From: a@example.test
+Subject: unterminated
+Content-Type: multipart/mixed; boundary="u"
+
+preamble
+--u
+Content-Type: text/plain
+
+first
+--u
+Content-Type: text/html
+
+<p>second, never closed
