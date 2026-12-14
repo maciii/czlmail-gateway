@@ -62,7 +62,6 @@ struct Entry{
     account:String,lease:RunnerLease,activate:Activate,email:NativeEmailRoutes,
     identity:DetachedIdentityMount<LegacyIdentityCommands<AliasIds>>,
     submit:Option<DetachedSubmissionMount<NativePorts>>,
-    is_gmail:bool,
 
 }
 #[derive(Default)]
@@ -71,7 +70,7 @@ impl NativeFleet{
     pub fn install<'a>(&'a self,routes:&mut DetachedRoutes<'a>)->Result<(),FleetError>{
         for e in &self.entries{
             e.email.install(routes)?;
-            if !e.is_gmail{routes.identities(&e.identity)?;}
+            routes.identities(&e.identity)?;
             if let Some(send)=&e.submit{routes.submission(send)?;}
         }
         Ok(())
@@ -115,6 +114,8 @@ impl PreparedRuntime{
             }
             let email=self.own_native_email_routes(true,&user,account,&lease)?;
             if email.ports.is_gmail()?!=is_gmail{return Err(FleetError::Selection);}
+            let identity_db=self.owner().open_main().map_err(|_|FleetError::Catalogue)?;
+            email.ports.bind_native_identity_catalogue(identity_db,&user)?;
             self.host().bind_native_cache(&user,account,&lease,email.ports.clone())?;
             let submit=if smtp||gmail_send{
                 if smtp&&!email.ports.has_smtp()?{return Err(FleetError::Selection);}
@@ -126,7 +127,7 @@ impl PreparedRuntime{
 
             let identity=DetachedIdentityMount::new(user,account.into(),lease.clone(),
                 LegacyIdentityCommands::owned(catalogue,AliasIds));
-            Ok(Entry{account:account.into(),lease,activate,email,identity,submit,is_gmail})
+            Ok(Entry{account:account.into(),lease,activate,email,identity,submit})
         })();
         if prepare.is_err(){self.host().retire(account);}
         prepare

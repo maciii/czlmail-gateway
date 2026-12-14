@@ -10,6 +10,7 @@ mod tls_provider;
 mod imap_wire;
 mod mime_shape;
 mod gmail_index;
+mod gmail_identities;
 mod gmail_roster;
 mod smtp_wire;
 mod native_append;
@@ -327,6 +328,21 @@ impl NativeAccount{
         }
         Ok(gmail_index::Snapshot{point,labels})
     }
+
+    pub(super) fn gmail_send_as(&mut self)->Result<Vec<oauth_https::SendAs>,ProviderError>{
+        if !self.gmail||!self.ready(){return Err(ProviderError::Account);}
+        let access=self.oauth.as_ref().ok_or(ProviderError::Authentication)?;
+        let token=access.token(std::time::SystemTime::now().into(),false,false)?;
+        if !self.ready(){return Err(ProviderError::Account);}
+        let first=oauth_https::gmail_send_as(token.as_str());
+        if matches!(&first,Err(ProviderError::Authentication)){
+            let refreshed=access.token(std::time::SystemTime::now().into(),true,false)?;
+            if !self.ready(){return Err(ProviderError::Account);}
+            return oauth_https::gmail_send_as(refreshed.as_str());
+        }
+        first
+    }
+
     pub(super) fn gmail_sent_lookup(&mut self,home:&gmail_index::GmailFolder,stable:&str)
         ->Result<Option<(u32,gmail_index::Seen,imap_wire::RemoteMessage)>,ProviderError>{
         let s=self.read_session()?;

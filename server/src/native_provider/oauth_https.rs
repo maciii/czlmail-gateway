@@ -170,3 +170,32 @@ pub(crate) fn gmail_profile_email(token:&str)->Result<String,Error>{
     let email:Profile=serde_json::from_slice(&body).map_err(|_|Error::Protocol)?;
     Ok(email.email_address.to_ascii_lowercase())
 }
+
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all="camelCase")]
+pub(super) struct SendAs{
+    pub send_as_email:String,
+    #[serde(default)] pub display_name:String,
+    #[serde(default)] pub reply_to_address:String,
+    #[serde(default)] pub signature:String,
+    #[serde(default)] pub is_primary:bool,
+    #[serde(default)] pub verification_status:String,
+}
+pub(super) fn gmail_send_as(token:&str)->Result<Vec<SendAs>,Error>{
+    if token.len()>16_384||token.is_empty()||!token.bytes().all(|b|(0x21..=0x7e).contains(&b)){return Err(Error::Protocol);}
+    let endpoint=Endpoint{host:"gmail.googleapis.com".into(),port:443,security:Security::ImplicitTls,
+        username:String::new(),password:Zeroizing::new(Vec::new()),private_addresses:false};
+    let mut pipe=Pipe::connect(&endpoint)?;
+    let req=Zeroizing::new(format!("GET /gmail/v1/users/me/settings/sendAs HTTP/1.1\r\nHost: gmail.googleapis.com\r\nConnection: close\r\nAccept: application/json\r\nAuthorization: Bearer {token}\r\n\r\n"));
+    pipe.write_all(req.as_bytes()).and_then(|_|pipe.flush()).map_err(|_|Error::Transport)?;
+    let (status,body)=response(&mut BufReader::new(pipe))?;
+    if status==401{return Err(Error::Authentication);}
+    if status!=200{return Err(Error::Rejected);}
+    #[derive(serde::Deserialize)]
+    struct ResultList{#[serde(rename="sendAs")] list:Vec<SendAs>}
+    let list:ResultList=serde_json::from_slice(&body).map_err(|_|Error::Protocol)?;
+    if list.list.is_empty()||list.list.len()>1024{return Err(Error::Unsupported);}
+    Ok(list.list)
+}
+

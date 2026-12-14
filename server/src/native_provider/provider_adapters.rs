@@ -17,7 +17,7 @@ use super::provider_journal::{Attempt,Kind};
 
 struct Owner{
     account:String,index:Connection,provider:NativeAccount,events:ScopedEventEmitter,
-    journal:super::Journal,keyword_attempt:Option<Attempt>,submission_attempt:Option<Attempt>,sent_probes:BTreeMap<String,SentProbe>,
+    journal:super::Journal,keyword_attempt:Option<Attempt>,submission_attempt:Option<Attempt>,sent_probes:BTreeMap<String,SentProbe>,catalogue:Option<super::gmail_identities::Catalogue>,
 }
 impl Owner{
     fn unblocked(&self)->Result<(),ProviderError>{
@@ -51,7 +51,7 @@ impl NativePorts{
     pub(crate) fn new(account:String,index:Connection,provider:NativeAccount,events:ScopedEventEmitter,
         journal:super::Journal
     )->Self{
-        Self(Arc::new(Mutex::new(Owner{account,index,provider,events,journal,keyword_attempt:None,submission_attempt:None,sent_probes:BTreeMap::new()})),Arc::new(std::sync::atomic::AtomicBool::new(false)))
+        Self(Arc::new(Mutex::new(Owner{account,index,provider,events,journal,keyword_attempt:None,submission_attempt:None,sent_probes:BTreeMap::new(),catalogue:None})),Arc::new(std::sync::atomic::AtomicBool::new(false)))
     }
     fn owner(&self)->Result<MutexGuard<'_,Owner>,ProviderError>{
         let mut owner=self.0.try_lock().map_err(|e|match e{
@@ -90,9 +90,25 @@ impl NativePorts{
         Ok(report)
     }
 
+    pub(crate) fn bind_native_identity_catalogue(&self,db:Connection,user:&str)->Result<(),ProviderError>{
+        let mut owner=self.owner()?;
+        if owner.catalogue.is_some(){return Err(ProviderError::Account);}
+        owner.catalogue=Some(super::gmail_identities::Catalogue::owned(db,user,&owner.account));
+        Ok(())
+    }
     pub(super) fn worker_tick(&self,when:DateTime<Utc>)->Result<InitialResult,ProviderError>{
         let mut owner=self.owner()?;
         owner.unblocked()?;
+        {
+            let Owner{catalogue,index,provider,events,..}=&mut *owner;
+            if let Some(catalogue)=catalogue{
+                let refreshed=if provider.is_gmail(){catalogue.refresh(index,provider,when)}
+                    else{catalogue.refresh_primary(when)};
+                // Keep the last stored roster when the authorized provider does
+                // not answer; a retry is throttled and doesn't stop mail sync.
+                if let Ok(Some(state))=refreshed{let _=events.committed(&BTreeMap::from([("Identity",state)]));}
+            }
+        }
         let ready:bool=owner.index.query_row("SELECT ready FROM index_meta WHERE id=1",[],|r|r.get(0))
             .map_err(|_|ProviderError::Protocol)?;
         if owner.provider.is_gmail(){
@@ -589,7 +605,12 @@ fn adopt_server_sent(owner:&mut Owner,id:&str,target:&str)->Result<(),DeliveryFa
         Ok(states)
     })();
     match result{
-        Ok(states)=>{let _=owner.events.committed(&states);owner.finish(attempt).map_err(delivery_error)}
+        Ok(states)=>{
+            let _=owner.events.committed(&states);
+            owner.finish(attempt).map_err(delivery_error)?;
+            if let Some(catalogue)=owner.catalogue.as_mut(){let _=catalogue.learn_server_sent();}
+            Ok(())
+        }
         Err(error)=>Err(delivery_error(owner.failed(attempt,error,true))),
     }
 }
@@ -671,7 +692,8 @@ fn take_late_sent(owner:&mut Owner,now:DateTime<Utc>)->Result<(),ProviderError>{
             Ok(states)
         })();
         match result{
-            Ok(states)=>{let _=owner.events.committed(&states);owner.finish(intent)?;}
+            Ok(states)=>{let _=owner.events.committed(&states);owner.finish(intent)?;
+                if let Some(catalogue)=owner.catalogue.as_mut(){let _=catalogue.learn_server_sent();}}
             Err(e)=>return Err(owner.failed(intent,e,true)),
         }
     }
