@@ -349,6 +349,11 @@ func (s *Service) applyPlans(ctx context.Context, t *sendTarget, plans []*emailP
 	for _, p := range plans {
 		// The index's commit hook pushes the new Email / Mailbox / Thread states.
 		_, serr := p.apply(ctx, t)
+		if serr != nil {
+			// Clients rarely read the implicit Email/set: without this line a sent
+			// message left in Drafts leaves no trace in the log.
+			s.log.Warn("onSuccess email change failed", "account", t.accountID, "email", p.emailID, "destroy", p.destroy, "type", serr["type"], "description", serr["description"])
+		}
 		switch {
 		case p.destroy && serr == nil:
 			resp.Destroyed = append(resp.Destroyed, p.emailID)

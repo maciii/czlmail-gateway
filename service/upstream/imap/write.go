@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -167,8 +168,63 @@ func (u *Upstream) Move(ctx context.Context, emailIDs []string, toMailboxID stri
 	})
 }
 
+// moveAttempts bounds how often a move is tried again for messages that the
+// server stored again under a new UID while they were being moved.
+const moveAttempts = 3
+
 // moveLocked is Move inside a write that already holds the op lock.
+//
+// A server may store a message again under a new UID right before the MOVE
+// (Exchange re-saves a fresh draft when another client of the mailbox touches
+// it): the MOVE of the old UID then moves nothing and still answers OK. The
+// sync after the move binds the message's new UID to the same email, so the
+// move is tried again with it; a message that cannot be moved is an error, not
+// a silent success.
 func (u *Upstream) moveLocked(ctx context.Context, c *imapc.Client, states map[string]string, emailIDs []string, toMailboxID string) error {
+	for attempt := 1; ; attempt++ {
+		if err := u.moveOnceLocked(ctx, c, states, emailIDs, toMailboxID); err != nil {
+			return err
+		}
+		left, err := u.notIn(emailIDs, toMailboxID)
+		if err != nil {
+			return err
+		}
+		if len(left) == 0 {
+			return nil
+		}
+		if attempt >= moveAttempts {
+			return rejected("move", fmt.Errorf("%d message(s) stayed in their folder after %d moves", len(left), attempt))
+		}
+		u.log.Info("message changed on the server during a move; moving again", "emails", left, "attempt", attempt)
+		emailIDs = left
+	}
+}
+
+// notIn returns the emails that still have a (non-virtual) folder other than
+// mailboxID.
+func (u *Upstream) notIn(emailIDs []string, mailboxID string) ([]string, error) {
+	where, err := u.locate(emailIDs)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []string
+	for mboxID, list := range where {
+		if mboxID == mailboxID {
+			continue
+		}
+		for _, p := range list {
+			if !seen[p.emailID] {
+				seen[p.emailID] = true
+				out = append(out, p.emailID)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+func (u *Upstream) moveOnceLocked(ctx context.Context, c *imapc.Client, states map[string]string, emailIDs []string, toMailboxID string) error {
 	where, err := u.locate(emailIDs)
 	if err != nil {
 		return err
@@ -211,23 +267,33 @@ func (u *Upstream) moveLocked(ctx context.Context, c *imapc.Client, states map[s
 	return nil
 }
 
+func coversAll(mapping map[uint32]uint32, list []placed) bool {
+	for _, p := range list {
+		if _, ok := mapping[p.uid]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // rebindOrResync records a move. With COPYUID every email is rebound to its new
 // UID; without it the source loses the UIDs and the destination is synced, which
 // matches the moved messages to their old ids.
 func (u *Upstream) rebindOrResync(ctx context.Context, c *imapc.Client, states map[string]string, list []placed, src, dest *model.IndexMailbox, cu *imapc.CopyUID) error {
-	if cu != nil && cu.UIDValidity == dest.UIDValidity {
+	if cu != nil && cu.UIDValidity == dest.UIDValidity && coversAll(cu.Map(), list) {
 		mapping := cu.Map()
 		return u.commit(states, func(tx *mailindex.Tx) error {
 			for _, p := range list {
-				if to, ok := mapping[p.uid]; ok {
-					if err := tx.Rebind(p.emailID, src.ID, p.uid, dest.ID, to); err != nil {
-						return err
-					}
+				if err := tx.Rebind(p.emailID, src.ID, p.uid, dest.ID, mapping[p.uid]); err != nil {
+					return err
 				}
 			}
 			return nil
 		})
 	}
+	// No COPYUID, or one without some of the UIDs (they were gone from the
+	// source when the MOVE ran): sync both folders so every email is found where
+	// it is now.
 	if err := u.commit(states, func(tx *mailindex.Tx) error { return tx.Detach(src.ID, uidsOf(list)) }); err != nil {
 		return err
 	}
