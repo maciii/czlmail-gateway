@@ -14,7 +14,6 @@ mod tx_bind;
 mod values;
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod commit_hook_test;
 
 use std::collections::HashMap;
@@ -337,7 +336,6 @@ pub fn new_thread_id() -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 

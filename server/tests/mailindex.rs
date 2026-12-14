@@ -1,5 +1,4 @@
 //! Ported from Go service/mailindex/mailindex_test.go.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use chrono::{Duration, TimeZone, Utc};
 use czlmail_gateway::service::mailindex::{

@@ -6,7 +6,6 @@
 //! reads, /changes answers and table dumps. The same script runs here and must
 //! give the same answers and rows (wall-clock columns aside; thread ids are
 //! random and compared through the email that created them).
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
