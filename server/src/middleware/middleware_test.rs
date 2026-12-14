@@ -338,3 +338,17 @@ async fn audit_large_body_and_non_json_response() {
     assert_eq!((logs[0].status, logs[0].code), (400, 40000));
     assert_eq!(logs[0].trace_id.as_deref(), Some(""));
 }
+
+#[test]
+fn remote_addr_unmaps_ipv4() {
+    let mut ext = http::Extensions::new();
+    assert_eq!(remote_addr(&ext).to_string(), "0.0.0.0:0");
+    ext.insert(ConnectInfo::<SocketAddr>(
+        "[::ffff:192.0.2.1]:4321".parse().unwrap(),
+    ));
+    assert_eq!(remote_addr(&ext).to_string(), "192.0.2.1:4321");
+    ext.insert(ConnectInfo::<SocketAddr>(
+        "[2001:db8::1]:80".parse().unwrap(),
+    ));
+    assert_eq!(remote_addr(&ext).to_string(), "[2001:db8::1]:80");
+}
