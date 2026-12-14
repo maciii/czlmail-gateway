@@ -1,7 +1,8 @@
 package mail
 
 import (
-	"mime"
+	"errors"
+	"io"
 	"strings"
 
 	"github.com/woodchen-ink/czlmail-gateway/pkg/imapc"
@@ -36,6 +37,11 @@ func (p *part) name() string {
 	for _, params := range []map[string]string{p.node.DispParams, p.node.Params} {
 		for _, key := range []string{"filename", "name"} {
 			if v := params[key]; v != "" {
+				// Exchange's BODYSTRUCTURE drops the "*" of an RFC 2231 parameter
+				// but keeps its charset'language'%XX value.
+				if d, ok := decodeExtValue(v); ok {
+					return d
+				}
 				return decodeWords(v)
 			}
 			if v := rfc2231(params, key); v != "" {
@@ -78,21 +84,81 @@ func decode2231(v string, encoded bool) string {
 	if !encoded {
 		return validUTF8(v)
 	}
-	// charset'language'percent-encoded
+	if d, ok := decodeExtValue(v); ok {
+		return d
+	}
+	// Not charset'language'value: keep the text after the last quote, if any.
+	if i := strings.LastIndexByte(v, '\''); i >= 0 {
+		v = v[i+1:]
+	}
+	return validUTF8(v)
+}
+
+// decodeExtValue decodes an RFC 2231 extended value (charset'language'%XX...).
+// ok is false when v does not have that form or names an unknown charset, so an
+// ordinary filename that happens to hold an apostrophe is left alone.
+func decodeExtValue(v string) (string, bool) {
 	charset, rest, ok := strings.Cut(v, "'")
-	if !ok {
-		return validUTF8(v)
+	if !ok || charset == "" || strings.ContainsAny(charset, " \t%") {
+		return "", false
 	}
-	_, value, ok := strings.Cut(rest, "'")
-	if !ok {
-		return validUTF8(v)
+	lang, value, ok := strings.Cut(rest, "'")
+	if !ok || strings.ContainsAny(lang, " \t%") || value == "" || strings.ContainsAny(value, " \t'") {
+		return "", false
 	}
-	// Let the mime package decode it through a synthetic header parameter.
-	_, params, err := mime.ParseMediaType("x/x; p*=" + charset + "''" + value)
+	raw, err := percentDecode(value)
 	if err != nil {
-		return validUTF8(value)
+		return "", false
 	}
-	return params["p"]
+	switch strings.ToLower(charset) {
+	case "utf-8", "us-ascii":
+		return validUTF8(raw), true
+	}
+	r, err := charsetReader(charset, strings.NewReader(raw))
+	if err != nil {
+		return "", false
+	}
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return "", false
+	}
+	return validUTF8(string(b)), true
+}
+
+// percentDecode undoes the %XX escapes of an RFC 2231 value ("+" is literal).
+func percentDecode(s string) (string, error) {
+	if !strings.Contains(s, "%") {
+		return s, nil
+	}
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] != '%' {
+			b = append(b, s[i])
+			continue
+		}
+		if i+2 >= len(s) {
+			return "", errors.New("short escape")
+		}
+		hi, lo := unhex(s[i+1]), unhex(s[i+2])
+		if hi < 0 || lo < 0 {
+			return "", errors.New("bad escape")
+		}
+		b = append(b, byte(hi<<4|lo))
+		i += 2
+	}
+	return string(b), nil
+}
+
+func unhex(c byte) int {
+	switch {
+	case '0' <= c && c <= '9':
+		return int(c - '0')
+	case 'a' <= c && c <= 'f':
+		return int(c - 'a' + 10)
+	case 'A' <= c && c <= 'F':
+		return int(c - 'A' + 10)
+	}
+	return -1
 }
 
 func (p *part) charset() any {
