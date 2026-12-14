@@ -12,3 +12,6 @@ pub mod legacy_boot;
 
 #[cfg(feature = "offline-protocol")]
 pub mod admin_web;
+
+#[cfg(feature = "offline-protocol")]
+pub mod uploads;

@@ -63,7 +63,7 @@ impl View {
                 },
             );
         }
-        Self::build(ORIGIN, "demo".into(), accounts, json!({}),None)
+        Self::build(ORIGIN, "demo".into(), accounts, json!({}),None,false)
     }
 
     pub(super) fn build(
@@ -72,6 +72,7 @@ impl View {
         accounts: BTreeMap<String, Account>,
         primary_accounts: Value,
         info:Option<&super::application::GatewayInfo>,
+        submission_reads: bool,
     ) -> Self {
         let raw = json!({
                 (CORE):{
@@ -84,6 +85,9 @@ impl View {
             });
         let mut capabilities:BTreeMap<String,Capability> = raw.as_object().expect("constant capability map").iter().map(|(k,v)|(k.clone(), Capability::Json(v.clone()))).collect();
         if let Some(info)=info {capabilities.insert(super::application::GATEWAY_CAPABILITY.into(), Capability::Gateway(info.clone()));}
+        if submission_reads {
+            capabilities.insert(super::submission_reads::CAPABILITY.into(), Capability::Json(json!({})));
+        }
         let mut view=Self {
             capabilities,accounts,
             primary_accounts,

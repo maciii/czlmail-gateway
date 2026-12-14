@@ -40,8 +40,27 @@ impl<A: Authenticator> Application<A> {
     pub fn install_detached_admin_reads(&mut self, port: impl super::AdminSessionPort + 'static) {
         self.gateway.install_admin_reads(port);
     }
+    /// Read persisted per-account submission history only. No send, provider
+    /// identity provisioning or submission method registering mutations.
+    pub fn enable_stored_submission_history(&mut self) {
+        self.gateway.submission_reads = true;
+    }
+
     pub fn admit_runner(&mut self, id: &str, status: Status) -> Result<RunnerLease, Error> {
         self.gateway.admit_runner(id, status)
+    }
+
+    // Use the normal authenticated account catalogue. These detached blob
+    // routes are reachable only when the trusted caller passes the store.
+    pub fn route_in_detached_blob_rehearsal<S: super::blob_routes::UploadIdentitySource>(
+        &self, req: Request<Vec<u8>>, blobs: &super::blob_routes::DetachedBlobs<S>,
+    ) -> Option<Response<Vec<u8>>> {
+        let Some(target) = super::blob_routes::target(&req) else { return self.route(req); };
+        let user = match self.gateway.authorize_detached_blob(&req, target.account()) {
+            Ok(user) => user,
+            Err(error) => return Some(super::blob_routes::to_wire(error)),
+        };
+        Some(blobs.serve(&req, target, &user))
     }
 
     pub fn route(&self, req: Request<Vec<u8>>) -> Option<Response<Vec<u8>>> {

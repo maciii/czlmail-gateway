@@ -165,6 +165,12 @@ impl<A: Authenticator> ExistingGateway<A> {
         self.application.route_in_detached_mailbox_rehearsal(req, mount)
     }
 
+    pub fn route_detached_blobs<S: crate::protocol::blob_routes::UploadIdentitySource>(
+        &self, req: Request<Vec<u8>>, blobs: &crate::protocol::blob_routes::DetachedBlobs<S>,
+    ) -> Option<Response<Vec<u8>>> {
+        self.application.route_in_detached_blob_rehearsal(req, blobs)
+    }
+
     /// Before calling, drop all runner/mount backends and requests still owned
     /// by the caller. Until a production scheduler exists this type has none.
     pub fn close(self) -> DetachedSnapshot {

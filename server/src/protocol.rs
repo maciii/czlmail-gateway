@@ -14,6 +14,7 @@ mod hash_budget;
 pub use app_password::{AppPasswordError, AppPasswords, VerifiedApp};
 pub use hash_budget::{HashBudget, MAX_HASH_SLOTS};
 mod catalog;
+pub mod blob_routes;
 mod registry;
 pub use catalog::{Authenticator, Identity, MethodContext, ReadGateway};
 pub use registry::{RunnerLease, Status};
@@ -35,6 +36,7 @@ pub use plain_body::PlainSections;
 mod references;
 mod session;
 mod thread;
+mod submission_reads;
 
 use crate::mailindex::{Error, Index};
 use http::{Method, Request, Response, StatusCode, header};
@@ -131,6 +133,7 @@ impl Fixture {
                 false,
                 None,
                 |_, _| {},
+                None,
                 None,
                 || {
                     Ok((

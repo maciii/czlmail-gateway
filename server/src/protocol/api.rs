@@ -50,6 +50,7 @@ pub(super) fn dispatch<'a>(
     plain: Option<&super::PlainSections>,
     mut observe: impl FnMut(&str, &str),
     keyword: Option<&dyn super::keyword_mount::DetachedMutationMount>,
+    submission: Option<&rusqlite::Connection>,
     load: impl FnOnce() -> Result<(super::session::View, super::catalog::Scope<'a>), ()>,
 ) -> Response<Value> {
     if body.len() > MAX_BODY {
@@ -113,6 +114,7 @@ pub(super) fn dispatch<'a>(
         if cap != CORE
             && cap != MAIL
             && !(gateway_info_enabled && cap == super::application::GATEWAY_CAPABILITY)
+            && !(submission.is_some() && cap == super::submission_reads::CAPABILITY)
         {
             return bad(
                 "unknownCapability",
@@ -150,6 +152,26 @@ pub(super) fn dispatch<'a>(
                 scope.lookup(&args["accountId"])?;
                 observe(&method, &id);
                 return mount.invoke(&args, &mut created);
+            }
+            if using.iter().any(|v| v == super::submission_reads::CAPABILITY) {
+                if let Some(db) = submission {
+                    use super::submission_reads as stored;
+                    let handler = match method.as_str() {
+                        "Identity/get" | "EmailSubmission/get" => Some((0, method == "Identity/get")),
+                        "Identity/changes" | "EmailSubmission/changes" => Some((1, method == "Identity/changes")),
+                        "EmailSubmission/query" => Some((2, false)),
+                        _ => None,
+                    };
+                    if let Some((operation, identity)) = handler {
+                        let args = references::resolve(args, &done)?;
+                        observe(&method, &id);
+                        return match operation {
+                            0 => stored::get(db, &scope, args, identity),
+                            1 => stored::changes(db, &scope, args, identity),
+                            _ => stored::query(db, &scope, args),
+                        };
+                    }
+                }
             }
             let implementation = Implementation::find(&method, &using)?;
             let args = references::resolve(args, &done)?;

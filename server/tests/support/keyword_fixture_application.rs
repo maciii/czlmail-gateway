@@ -207,6 +207,25 @@ impl<'a, 'owner> FixtureApplication<'a, 'owner> {
             "value":"","default":""}));
     }
 
+    pub(super) fn enable_submission_history(&mut self) {
+        self.views.application().enable_stored_submission_history();
+    }
+
+    pub(super) fn read_submission(&self, method: &str, args: Value) -> Value {
+        let envelope = json!({"using":[CORE,"urn:ietf:params:jmap:submission"],
+            "methodCalls":[[method,args,"stored"]]});
+        let r = Request::post("/jmap/api").body(serde_json::to_vec(&envelope).unwrap()).unwrap();
+        let response = self.views.route(r).unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        serde_json::from_slice::<Value>(response.body()).unwrap()["methodResponses"][0].clone()
+    }
+
+    pub(super) fn detached_blob<S: czlmail_gateway::protocol::blob_routes::UploadIdentitySource>(
+        &self, req: Request<Vec<u8>>, blob: &czlmail_gateway::protocol::blob_routes::DetachedBlobs<S>,
+    ) -> Response<Vec<u8>> {
+        self.views.route_detached_blobs(req, blob).unwrap()
+    }
+
     pub(super) fn close(self) {
         let _ = self.views.close();
     }

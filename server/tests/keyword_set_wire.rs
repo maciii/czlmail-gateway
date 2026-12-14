@@ -10,6 +10,7 @@ use czlmail_gateway::protocol::keyword_update::{
 use czlmail_gateway::protocol::keyword_writer::{KeywordBackend, KeywordWriter, Located, ObservedKeywords, Placement, ScopedKeywordOwner, StoreMode};
 use czlmail_gateway::protocol::keyword_index::{AccountKeywordProvider, OwnedKeywordIndex};
 use czlmail_gateway::protocol::{mailbox_index::{MailboxProvider, SqliteMailboxPort}, mailbox_set::MailboxFailure};
+use czlmail_gateway::{protocol::blob_routes::{DetachedBlobs, UploadIdentitySource},uploads::{OwnedUploads, UploadError, go_id}};
 use http::{Request, StatusCode};
 use keyword_fixture_application::FixtureApplication;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -453,6 +454,13 @@ impl MailboxProvider for DetachedMailboxProvider {
     }
 }
 
+struct FixtureUploadIds;
+impl UploadIdentitySource for FixtureUploadIds {
+    fn next(&mut self) -> Result<(u64,[u8;10]), UploadError> {
+        Ok((1720000000042,[17;10]))
+    }
+}
+
 #[test]
 fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
     let own = Harness::new();
@@ -628,6 +636,81 @@ fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
         let response = app.real_dispatch_mailboxes(delete, &folders);
         assert_eq!(response["methodResponses"][0][1]["destroyed"], json!(["rehearsal-2","rehearsal-1"]));
         assert!(app.read_mailbox("rehearsal-2").is_null());
+    }
+    // Test-only historical rows, added after the old Go comparison has
+    // finished. No submission/public send method is installed.
+    {
+        let db = Connection::open_with_flags(&fixture.catalog,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW).unwrap();
+        db.execute(
+            "INSERT INTO identities(public_id,account_id,source,name,email,reply_to,bcc,
+                  text_signature,html_signature) VALUES('synthetic-identity',?,'primary','Demo',
+                  'demo@example.invalid','[]','[]','','')", [ACCOUNT],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO email_submissions(public_id,account_id,identity_id,email_id,thread_id,envelope,
+                  send_at,undo_status,delivery_status,content_hash,created_at)
+             VALUES('sent-1',?,'synthetic-identity','e1','t1','{}','2026-12-14 00:00:00+00:00',
+                  'final','{}','synthetic-content','2026-12-14 00:00:00+00:00')", [ACCOUNT],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO object_changes(account_id,type,object_id,kind,created_at)
+             VALUES(?,'EmailSubmission','sent-1','created','2026-12-14 00:00:00+00:00')", [ACCOUNT],
+        ).unwrap();
+        drop(db);
+        app.enable_submission_history();
+        let identity = app.read_submission("Identity/get", json!({"accountId":ACCOUNT,"properties":["email"]}));
+        assert_eq!(identity[0], "Identity/get");
+        assert_eq!(identity[1]["list"][0], json!({"id":"synthetic-identity","email":"demo@example.invalid"}));
+        let submission = app.read_submission("EmailSubmission/get",json!({"accountId":ACCOUNT,"ids":["sent-1","elsewhere"],"properties":["emailId"]}));
+        assert_eq!(submission[1]["list"][0], json!({"id":"sent-1","emailId":"e1"}));
+        assert_eq!(submission[1]["notFound"], json!(["elsewhere"]));
+        let changes = app.read_submission("EmailSubmission/changes", json!({"accountId":ACCOUNT,"sinceState":"0"}));
+        assert_eq!(changes[1]["created"], json!(["sent-1"]));
+        let query = app.read_submission("EmailSubmission/query", json!({"accountId":ACCOUNT,"filter":{"emailIds":["e1"]},"calculateTotal":true}));
+        assert_eq!(query[1]["ids"], json!(["sent-1"]));
+        assert_eq!(query[1]["total"], 1);
+        let foreign = app.read_submission("EmailSubmission/get", json!({"accountId":"other-fixture"}));
+        assert_eq!(foreign[0], "error");
+        assert_eq!(foreign[1]["type"], "accountNotFound");
+        let no_send = app.read_submission("EmailSubmission/set", json!({"accountId":ACCOUNT,"create":{}}));
+        assert_eq!(no_send[0], "error");
+        assert_eq!(no_send[1]["type"], "unknownMethod");
+    }
+    {
+        let blobs_dir = fixture.root.join("blobs");
+        fs::create_dir(&blobs_dir).unwrap();
+        let store = OwnedUploads::claim_existing(&blobs_dir).unwrap();
+        let blob = DetachedBlobs::new(store, FixtureUploadIds);
+        let message = b"synthetic attachment bytes";
+        let bytes = app.detached_blob(
+            Request::post(format!("/jmap/upload/{ACCOUNT}/")).header("content-type","text/plain")
+                .body(message.to_vec()).unwrap(), &blob,
+        );
+        assert_eq!(bytes.status(), StatusCode::OK);
+        let result: Value = serde_json::from_slice(bytes.body()).unwrap();
+        let id = result["blobId"].as_str().unwrap();
+        assert_eq!(id, go_id(1720000000042, [17;10]));
+        assert_eq!(result["accountId"], ACCOUNT);
+        assert_eq!(result["size"], message.len());
+        let owner: Value = serde_json::from_slice(
+            &fs::read(blobs_dir.join(format!("{id}.json"))).unwrap()
+        ).unwrap();
+        assert_eq!(owner["userId"], "demo");
+        assert_eq!(owner["accountId"], ACCOUNT);
+        let read = app.detached_blob(Request::get(
+            format!("/jmap/download/{ACCOUNT}/{id}/note.txt?type=text%2Fplain"))
+            .header("range","bytes=0-8").body(Vec::new()).unwrap(), &blob);
+        assert_eq!(read.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(read.body().as_slice(), &message[..9]);
+        assert_eq!(read.headers()["content-disposition"], "attachment; filename=\"note.txt\"");
+        assert_eq!(read.headers()["content-security-policy"], "sandbox");
+        let foreign = app.detached_blob(Request::get(format!("/jmap/download/other/{id}/note.txt"))
+            .body(Vec::new()).unwrap(), &blob);
+        assert_eq!(foreign.status(), StatusCode::NOT_FOUND);
+        let absent = app.detached_blob(Request::get(format!("/jmap/download/{ACCOUNT}/q-other/note.txt"))
+            .body(Vec::new()).unwrap(), &blob);
+        assert_eq!(absent.status(), StatusCode::NOT_FOUND);
     }
     app.retire();
     assert_eq!(app.real_dispatch_keyword(again, &mount, true), err("unknownMethod"));

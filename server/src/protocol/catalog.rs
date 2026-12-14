@@ -47,6 +47,7 @@ pub struct ReadGateway<A> {
     pub(super) info: Option<super::application::GatewayInfo>,
     pub(super) db: Connection,
     pub(super) plain: Option<super::PlainSections>,
+    pub(super) submission_reads: bool,
     auth: A,
     admin: Option<Box<dyn super::AdminSessionPort>>,
     hash_budget: HashBudget,
@@ -145,6 +146,7 @@ impl<A: Authenticator> ReadGateway<A> {
             base,
             info: None,
             plain: None,
+            submission_reads: false,
             db,
             auth,
             admin: None,
@@ -306,7 +308,7 @@ impl<A: Authenticator> ReadGateway<A> {
         }
         tx.commit().map_err(|_| ())?;
         Ok((
-            View::build(&self.base, username, accounts, primary, self.info.as_ref()),
+            View::build(&self.base, username, accounts, primary, self.info.as_ref(), self.submission_reads),
             Scope::Catalog {
                 root: &self.root,
                 accounts: statuses,
@@ -354,25 +356,11 @@ impl<A: Authenticator> ReadGateway<A> {
         self.route_inner(req, mount, |_| {})
     }
 
-    fn route_inner(
-        &self,
-        req: Request<Vec<u8>>,
-        mount: Option<&dyn super::keyword_mount::DetachedMutationMount>,
-        mut port: impl FnMut(MethodContext<'_>),
-    ) -> Option<Response<Value>> {
-        if let Some(port) = self.admin.as_deref() {
-            if let Some(response) = super::admin_reads::route(&self.db, port, &req) {
-                return Some(response);
-            }
-        }
-        let session = match (req.method(), req.uri().path()) {
-            (&Method::GET, "/jmap/session") => true,
-            (&Method::POST, "/jmap/api") => false,
-            _ => return None,
-        };
-        let (user, credential_id) = match self
+    fn verified_user(&self, req: &Request<Vec<u8>>)
+        -> Result<(String, Option<String>), Response<Value>> {
+        let result = match self
             .auth
-            .authenticate(&req, AppPasswords::new(&self.db, &self.hash_budget))
+            .authenticate(req, AppPasswords::new(&self.db, &self.hash_budget))
         {
             Identity::VerifiedApp(credential) if !credential.user_public_id().is_empty() => (
                 credential.user_public_id().to_owned(),
@@ -389,7 +377,7 @@ impl<A: Authenticator> ReadGateway<A> {
                 );
                 res.headers_mut()
                     .insert(header::RETRY_AFTER, seconds.into());
-                return Some(res);
+                return Err(res);
             }
             _ => {
                 let mut res = problem(
@@ -405,8 +393,43 @@ impl<A: Authenticator> ReadGateway<A> {
                         r#"Basic realm="czlmail gateway", charset="UTF-8""#,
                     ),
                 );
-                return Some(res);
+                return Err(res);
             }
+        };
+        Ok(result)
+    }
+
+    pub(super) fn authorize_detached_blob(
+        &self, req: &Request<Vec<u8>>, account: &str,
+    ) -> Result<String, Response<Value>> {
+        let (user, _) = self.verified_user(req)?;
+        let (_, scope) = self.load(&user).map_err(|_| internal())?;
+        if !scope.has_account(account) {
+            return Err(problem(StatusCode::NOT_FOUND,"about:blank",40420,
+                "account_not_found","The account does not exist."));
+        }
+        Ok(user)
+    }
+
+    fn route_inner(
+        &self,
+        req: Request<Vec<u8>>,
+        mount: Option<&dyn super::keyword_mount::DetachedMutationMount>,
+        mut port: impl FnMut(MethodContext<'_>),
+    ) -> Option<Response<Value>> {
+        if let Some(port) = self.admin.as_deref() {
+            if let Some(response) = super::admin_reads::route(&self.db, port, &req) {
+                return Some(response);
+            }
+        }
+        let session = match (req.method(), req.uri().path()) {
+            (&Method::GET, "/jmap/session") => true,
+            (&Method::POST, "/jmap/api") => false,
+            _ => return None,
+        };
+        let (user, credential_id) = match self.verified_user(&req) {
+            Ok(ids) => ids,
+            Err(res) => return Some(res),
         };
         if !session {
             let keyword = mount.filter(|m| m.user() == user.as_str() && self.active_keyword_lease(*m));
@@ -423,6 +446,7 @@ impl<A: Authenticator> ReadGateway<A> {
                     })
                 },
                 keyword,
+                self.submission_reads.then_some(&self.db),
                 || self.load(&user),
             ));
         }
