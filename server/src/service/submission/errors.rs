@@ -40,11 +40,6 @@ impl SetError {
     fn get_str(&self, key: &str) -> &str {
         self.0.get(key).and_then(Value::as_str).unwrap_or_default()
     }
-
-    #[cfg(test)]
-    pub(super) fn get(&self, key: &str) -> Option<&Value> {
-        self.0.get(key)
-    }
 }
 
 pub(super) fn invalid_properties(description: &str, props: &[&str]) -> SetError {
