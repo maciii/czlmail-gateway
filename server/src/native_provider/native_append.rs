@@ -8,7 +8,7 @@ use serde_json::{Value,json};
 use std::collections::{BTreeMap,BTreeSet};
 
 const MAX_HEAD:usize=128*1024;
-type States=BTreeMap<&'static str,String>;
+pub(super) type States=BTreeMap<&'static str,String>;
 #[derive(Debug,thiserror::Error)]
 #[error("legacy email readback cannot be committed")]
 pub(crate) struct StoreError;
@@ -190,7 +190,7 @@ pub(crate) fn id(prefix:char,bytes:usize,limit:usize)->Result<String,StoreError>
     out.truncate(limit+1);
     Ok(out)
 }
-fn state_frame(
+pub(super) fn state_frame(
     tx:&Connection,generation:i64,mut seq:i64,record:Vec<(&'static str,String,&'static str)>,at:&str,
 )->Result<States,StoreError>{
     let mut states=States::new();
@@ -226,9 +226,17 @@ pub(crate) fn store_in(
     index:&mut Connection,box_id:&str,epoch:u32,uid:u32,flags:&BTreeSet<String>,raw:&[u8],received:DateTime<Utc>,
     now:DateTime<Utc>,incoming:Incoming,
 )->Result<Appended,StoreError>{
+    let tx=index.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
+    let value=store_owned(&tx,box_id,epoch,uid,flags,raw,received,now,incoming)?;
+    tx.commit().map_err(db)?;
+    Ok(value)
+}
+pub(super) fn store_owned(
+    tx:&rusqlite::Transaction<'_>,box_id:&str,epoch:u32,uid:u32,flags:&BTreeSet<String>,raw:&[u8],
+    received:DateTime<Utc>,now:DateTime<Utc>,incoming:Incoming,
+)->Result<Appended,StoreError>{
     if epoch==0||uid==0||raw.len()>50_000_000{return Err(StoreError);}
     let message=facts(raw)?;
-    let tx=index.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
     let (generation,seq,ready):(i64,i64,bool)=tx.query_row(
         "SELECT generation,seq,ready FROM index_meta WHERE id=1",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(db)?;
     let current:u32=tx.query_row("SELECT uid_validity FROM mailboxes WHERE id=? AND virtual=0 AND hidden=0",
@@ -277,6 +285,5 @@ pub(crate) fn store_in(
         state_frame(&tx,generation,seq,vec![("Email",eid.clone(),"created"),
             ("Thread",tid,if known{"updated"}else{"created"}),("Mailbox",box_id.into(),"counts")],&at)?
     }else{States::new()};
-    tx.commit().map_err(db)?;
     Ok(Appended{id:eid,states})
 }

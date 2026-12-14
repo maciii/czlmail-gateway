@@ -5,7 +5,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc,Mutex},
 };
 
 pub const MAX_UPLOAD: usize = 50_000_000;
@@ -64,9 +64,10 @@ fn ordinary(meta: &fs::Metadata) -> bool {
     true
 }
 
+#[derive(Clone)]
 pub struct OwnedUploads {
     dir: PathBuf,
-    lock: Mutex<()>,
+    lock: Arc<Mutex<()>>,
 }
 
 impl OwnedUploads {
@@ -82,7 +83,7 @@ impl OwnedUploads {
         }
         Ok(Self {
             dir: dir.canonicalize().map_err(|_| UploadError::Storage)?,
-            lock: Mutex::new(()),
+            lock: Arc::new(Mutex::new(())),
         })
     }
 

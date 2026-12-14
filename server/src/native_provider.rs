@@ -6,12 +6,15 @@ mod tls_provider;
 mod imap_wire;
 mod smtp_wire;
 mod native_append;
+mod native_mutate_index;
+mod native_reconcile;
 mod initial_index;
 mod provider_adapters;
 pub use provider_adapters::{InitialResult,NativePorts,NativeSyncError};
+pub use native_reconcile::ReconcileReport;
 
 pub use provider_policy::ProviderError;
-pub use imap_wire::{AppendAck,SelectPoint};
+pub use imap_wire::{AppendAck,MoveAck,SelectPoint};
 use provider_policy::{ImapProfile,ProviderPermit};
 use crate::{go_keyring::LegacyKeyring,mailindex::folder_sync::{Observation,ObservedFlag,SyncPoint},protocol::RunnerLease};
 use rusqlite::Connection;
@@ -124,7 +127,7 @@ impl NativeAccount{
         let result=session.replace_keywords(epoch,uid,flags);
         self.remember(result)
     }
-    pub(crate) fn move_uid(&mut self,mailbox:&str,epoch:u32,uid:u32,to:&str)->Result<(),ProviderError>{
+    pub(crate) fn move_uid(&mut self,mailbox:&str,epoch:u32,uid:u32,to:&str)->Result<MoveAck,ProviderError>{
         if self.writes_blocked(){return Err(ProviderError::Uncertain);}
         let session=self.read_session()?;
         if session.select(mailbox,false)?.uid_validity!=epoch{return Err(ProviderError::Protocol);}
@@ -153,5 +156,17 @@ impl NativeAccount{
             self.imap=None;
         }
         result
+    }
+}
+
+pub struct NativeEmailRoutes{
+    pub ports:NativePorts,
+    pub mail:crate::protocol::DetachedMailWriteMount<NativePorts,crate::protocol::batch_index::SqliteEmailChanges<NativePorts>>,
+    pub import:crate::protocol::DetachedImportMount<NativePorts>,
+}
+impl NativeEmailRoutes{
+    pub fn install<'a>(&'a self,routes:&mut crate::protocol::DetachedRoutes<'a>)
+        ->Result<(),crate::protocol::RouteError>{
+        routes.email_write_family(&self.mail,&self.import)
     }
 }

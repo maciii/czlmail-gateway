@@ -38,6 +38,18 @@ impl NativePorts{
         host.commit_folder_observation(baseline,current,when).map_err(Into::into)
     }
 
+
+    /// Reconcile steady-state additions, confirmed absences and uniquely
+    /// identified moves across a complete matching normal-IMAP folder roster.
+    /// The explicit owner invokes this from its worker, not from HTTP input.
+    pub fn reconcile_owned_index(&self,when:DateTime<Utc>)
+        ->Result<super::ReconcileReport,ProviderError>{
+        let mut owner=self.owner()?;
+        let Owner{index,provider,events,..}=&mut *owner;
+        let report=super::native_reconcile::apply(index,provider,when)?;
+        if !report.states.is_empty(){let _=events.committed(&report.states);}
+        Ok(report)
+    }
     pub fn blocked(&self)->bool{self.owner().map_or(true,|a|a.provider.writes_blocked())}
 }
 
@@ -265,5 +277,121 @@ impl AccountKeywordProvider for NativePorts{
     }
     fn on_index_commit(&mut self,states:&BTreeMap<&'static str,String>){
         if let Ok(owner)=self.owner(){let _=owner.events.committed(states);}
+    }
+}
+
+fn batch_error(e:ProviderError)->crate::protocol::batch_email::WriteError{
+    use crate::protocol::batch_email::WriteError as W;
+    match e{
+        ProviderError::Account=>W::Missing,
+        ProviderError::Rejected|ProviderError::Unsupported=>W::Refused,
+        ProviderError::Uncertain=>W::Uncertain,
+        ProviderError::Protocol|ProviderError::Key=>W::Storage,
+        _=>W::Offline{state:"error",code:503},
+    }
+}
+fn targets(owner:&Owner,ids:&[String])->Result<Vec<super::native_mutate_index::Placement>,crate::protocol::batch_email::WriteError>{
+    use crate::protocol::batch_email::WriteError as W;
+    let mut unique=BTreeSet::new();
+    let mut answer=Vec::new();
+    for id in ids{
+        if !unique.insert(id.as_str()){continue;}
+        let p=super::native_mutate_index::locate(&owner.index,id).map_err(|_|W::Storage)?.ok_or(W::Missing)?;
+        if p.uid==0||p.epoch==0{return Err(W::Storage);}
+        answer.push(p);
+    }
+    Ok(answer)
+}
+fn batch_failure(owner:&mut Owner,error:ProviderError,partial:bool)->crate::protocol::batch_email::WriteError{
+    if partial||error==ProviderError::Uncertain{
+        owner.provider.require_reconcile();
+        return crate::protocol::batch_email::WriteError::Uncertain;
+    }
+    batch_error(error)
+}
+impl crate::protocol::batch_index::AccountMutator for NativePorts{
+    fn ready(&mut self)->Result<(),crate::protocol::batch_email::WriteError>{
+        use crate::protocol::batch_email::WriteError as W;
+        let owner=self.owner().map_err(batch_error)?;
+        if owner.provider.writes_blocked(){return Err(W::Uncertain);}
+        let ready:bool=owner.index.query_row("SELECT ready FROM index_meta WHERE id=1",[],|r|r.get(0))
+            .map_err(|_|W::Storage)?;
+        if !ready{return Err(W::Offline{state:"connecting",code:503});}
+        Ok(())
+    }
+    fn supports_labels(&self)->bool{false}
+    fn labels_acknowledged(&mut self,_:&[String],_:&crate::protocol::batch_email::Delta)
+        ->Result<(),crate::protocol::batch_email::WriteError>{
+        Err(crate::protocol::batch_email::WriteError::Refused)
+    }
+    fn move_acknowledged(&mut self,ids:&[String],target:&str)->Result<(),crate::protocol::batch_email::WriteError>{
+        use crate::protocol::batch_email::WriteError as W;
+        use super::native_mutate_index as old;
+        let mut owner=self.owner().map_err(batch_error)?;
+        let placements=targets(&owner,ids)?;
+        let dest=old::mailbox(&owner.index,target).map_err(|_|W::Storage)?.filter(|p|p.epoch!=0).ok_or(W::Missing)?;
+        let mut changed=false;
+        for p in placements.iter().filter(|p|p.mailbox!=target){
+            let receipt=match owner.provider.move_uid(&p.name,p.epoch,p.uid,&dest.name){
+                Ok(receipt)=>receipt,Err(e)=>return Err(batch_failure(&mut owner,e,changed)),
+            };
+            if receipt.dest_epoch!=dest.epoch||owner.provider.observe_one(&dest.name,dest.epoch,receipt.dest_uid).is_err(){
+                return Err(batch_failure(&mut owner,ProviderError::Uncertain,true));
+            }
+            let states=match old::move_ack(&mut owner.index,p,target,&dest,receipt.dest_uid,clock()){
+                Ok(s)=>s,Err(_)=>return Err(batch_failure(&mut owner,ProviderError::Uncertain,true)),
+            };
+            let _=owner.events.committed(&states);
+            changed=true;
+        }
+        Ok(())
+    }
+    fn destroy_acknowledged(&mut self,ids:&[String])->Result<(),crate::protocol::batch_email::WriteError>{
+        let mut owner=self.owner().map_err(batch_error)?;
+        let placements=targets(&owner,ids)?;
+        let mut changed=false;
+        for p in &placements{
+            if let Err(e)=owner.provider.remove_uid(&p.name,p.epoch,p.uid){
+                return Err(batch_failure(&mut owner,e,changed));
+            }
+            let states=match super::native_mutate_index::destroy_ack(&mut owner.index,p,clock()){
+                Ok(s)=>s,Err(_)=>return Err(batch_failure(&mut owner,ProviderError::Uncertain,true)),
+            };
+            let _=owner.events.committed(&states);
+            changed=true;
+        }
+        Ok(())
+    }
+    fn keywords_acknowledged(&mut self,ids:&[String],delta:&crate::protocol::batch_email::Delta)
+        ->Result<(),crate::protocol::batch_email::WriteError>{
+        use crate::protocol::batch_email::WriteError as W;
+        use crate::mailindex::keyword_tx::{ObservationCommit,commit_acknowledged_keywords};
+        use std::num::NonZeroU32;
+        let mut owner=self.owner().map_err(batch_error)?;
+        let placements=targets(&owner,ids)?;
+        let add: BTreeSet<String>=delta.add.iter().cloned().collect();
+        let rem: BTreeSet<String>=delta.remove.iter().cloned().collect();
+        let mut changed=false;
+        for p in &placements{
+            let epoch=NonZeroU32::new(p.epoch).ok_or(W::Storage)?;
+            for (mode,flags) in [(StoreMode::Add,&add),(StoreMode::Remove,&rem)]{
+                if flags.is_empty(){continue;}
+                if let Err(e)=owner.provider.delta_keywords(&p.name,p.epoch,p.uid,mode,flags){
+                    return Err(batch_failure(&mut owner,e,changed));
+                }
+                changed=true;
+            }
+            let observed=match owner.provider.observe_one(&p.name,p.epoch,p.uid){
+                Ok(t) if add.is_subset(&t.flags)&&rem.is_disjoint(&t.flags)=>t,
+                _=>return Err(batch_failure(&mut owner,ProviderError::Uncertain,changed)),
+            };
+            let words=observed.flags.iter().map(String::as_str).collect::<BTreeSet<_>>();
+            match commit_acknowledged_keywords(&mut owner.index,&p.email,&p.mailbox,p.uid,epoch,&words,observed.modseq){
+                Ok(ObservationCommit::Applied(Some(states)))=>{let _=owner.events.committed(&states);},
+                Ok(ObservationCommit::Applied(None))=>(),
+                _=>return Err(batch_failure(&mut owner,ProviderError::Uncertain,changed)),
+            }
+        }
+        Ok(())
     }
 }

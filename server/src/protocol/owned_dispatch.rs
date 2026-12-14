@@ -44,6 +44,19 @@ impl<'a> DetachedRoutes<'a>{
     pub fn import<P:AccountAppender>(&mut self,m:&'a DetachedImportMount<P>)->Result<(),RouteError>{
         self.add(m)
     }
+    pub(crate) fn email_write_family<A:AccountAppender,B:OwnedEmailChanges>(
+        &mut self,writes:&'a DetachedMailWriteMount<A,B>,import:&'a DetachedImportMount<A>,
+    )->Result<(),RouteError>{
+        if self.mounts.len().saturating_add(2)>MAX_MOUNTS{return Err(RouteError::TooMany);}
+        if writes.account()!=import.account()||writes.user()!=import.user(){return Err(RouteError::Duplicate);}
+        if self.mounts.iter().any(|old|old.account()==writes.account()&&
+            (old.accepts("Email/set")||old.accepts("Email/import"))){
+            return Err(RouteError::Duplicate);
+        }
+        self.mounts.push(writes);
+        self.mounts.push(import);
+        Ok(())
+    }
     pub fn keywords<B:KeywordRecoveryBackend>(&mut self,m:&'a DetachedKeywordMount<B>)->Result<(),RouteError>{
         self.add(m)
     }

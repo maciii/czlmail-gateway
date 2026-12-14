@@ -16,10 +16,28 @@ enum Reply{Line(Vec<u8>),Literal(Vec<u8>,Vec<u8>)}
 pub struct SelectPoint{
     pub uid_validity:u32,pub uid_next:u32,pub highest_modseq:u64,pub exists:u32,
 }
+#[derive(PartialEq,Eq)]
 pub struct Observed{
     pub uid:u32,pub flags:BTreeSet<String>,pub modseq:u64,
 }
 pub enum AppendAck{IndexedUid{uid_validity:u32,uid:u32},NoUid}
+#[derive(Clone,Copy,Eq,PartialEq)]
+pub struct MoveAck{pub dest_epoch:u32,pub dest_uid:u32}
+fn move_receipt(raw:&[u8],requested:u32)->Result<Option<MoveAck>,Error>{
+    let line=String::from_utf8_lossy(raw).to_ascii_uppercase();
+    let response=line.strip_prefix("* ").unwrap_or(&line);
+    let Some(rest)=response.strip_prefix("OK [COPYUID ") else{return Ok(None);};
+    let code=rest.split_once(']').ok_or(Error::Uncertain)?.0;
+    let mut n=code.split_ascii_whitespace();
+    fn one(value:Option<&str>)->Result<u32,Error>{
+        value.and_then(|s|s.parse::<u32>().ok()).filter(|n|*n!=0).ok_or(Error::Uncertain)
+    }
+    let dest_epoch=one(n.next())?;
+    let source=one(n.next())?;
+    let dest_uid=one(n.next())?;
+    if source!=requested||n.next().is_some(){return Err(Error::Uncertain);}
+    Ok(Some(MoveAck{dest_epoch,dest_uid}))
+}
 #[derive(Clone,Copy)]
 enum Effect{ReadOnly,Changes}
 impl Effect{fn transport(self)->Error{match self{Self::ReadOnly=>Error::Transport,Self::Changes=>Error::Uncertain}}}
@@ -321,7 +339,17 @@ impl ImapSession{
             let time=chrono::DateTime::parse_from_str(when,"%d-%b-%Y %H:%M:%S %z")
                 .or_else(|_|chrono::DateTime::parse_from_str(when,"%e-%b-%Y %H:%M:%S %z"))
                 .map_err(|_|Error::Protocol)?.to_utc();
-            let key=metadata_id(text,"EMAILID (","oid:");
+            let mut key=metadata_id(text,"EMAILID (","oid:");
+            if key.is_empty() {
+                let upper=text.to_ascii_uppercase();
+                if let Some(at)=upper.find("X-GUID "){
+                    let start=&text[at+7..];
+                    let value=start.split(|c:char|c.is_ascii_whitespace()||c==')').next().unwrap_or("");
+                    if !value.is_empty()&&value.len()<=128&&value.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'-'){
+                        key=format!("guid:{value}");
+                    }
+                }
+            }
             let thread=metadata_id(text,"THREADID (","oid:");
             if code_number::<usize>(text,"RFC822.SIZE ").is_some_and(|declared|declared!=raw.len()){
                 return Err(Error::Protocol);
@@ -457,16 +485,40 @@ impl ImapSession{
         self.match_uid(expected_epoch,uid)?;
         self.wire.mutation(&format!("UID STORE {uid} FLAGS.SILENT {}",flags_wire(flags)?)).map(|_|())
     }
-    pub fn move_uid(&mut self,expected_epoch:u32,uid:u32,folder_name:&str)->Result<(),Error>{
+    pub fn move_uid(&mut self,expected_epoch:u32,uid:u32,folder_name:&str)->Result<MoveAck,Error>{
         self.match_uid(expected_epoch,uid)?;
         if !self.caps.contains("MOVE"){return Err(Error::Unsupported);}
-        self.wire.mutation(&format!("UID MOVE {uid} {}",folder(folder_name)?)).map(|_|())
+        self.observe_uid(uid)?;
+        let command=format!("UID MOVE {uid} {}",folder(folder_name)?);
+        let (rows,tail)=self.wire.run(command.as_bytes(),Effect::Changes,false).map_err(|e|
+            if matches!(e,Error::Protocol|Error::Transport){Error::Uncertain}else{e})?;
+        let mut seen=None;
+        for raw in rows.iter().filter_map(|r|match r{Reply::Line(s)=>Some(s.as_slice()),_=>None})
+            .chain(std::iter::once(tail.as_slice())){
+            let Some(receipt)=move_receipt(raw,uid)? else{continue};
+            if seen.is_some_and(|other|other!=receipt){return Err(Error::Uncertain);}
+            seen=Some(receipt);
+        }
+        seen.ok_or(Error::Uncertain)
     }
     pub fn remove_uid(&mut self,expected_epoch:u32,uid:u32)->Result<(),Error>{
         self.match_uid(expected_epoch,uid)?;
         if !self.caps.contains("UIDPLUS"){return Err(Error::Unsupported);}
+        self.observe_uid(uid)?;
         self.wire.mutation(&format!("UID STORE {uid} +FLAGS.SILENT (\\Deleted)"))?;
-        self.wire.mutation(&format!("UID EXPUNGE {uid}")).map(|_|()).map_err(|_|Error::Uncertain)
+        self.wire.mutation(&format!("UID EXPUNGE {uid}")).map_err(|_|Error::Uncertain)?;
+        // Require the explicit SEARCH response, not a missing/non-search line.
+        let rows=self.wire.lines(&format!("UID SEARCH UID {uid}")).map_err(|_|Error::Uncertain)?;
+        let mut result=None;
+        for row in rows{
+            let s=std::str::from_utf8(&row).map_err(|_|Error::Uncertain)?;
+            let mut words=s.split_ascii_whitespace();
+            if words.next()!=Some("*")||!words.next().is_some_and(|w|w.eq_ignore_ascii_case("SEARCH")){continue;}
+            if result.is_some(){return Err(Error::Uncertain);}
+            result=Some(words.next().is_none());
+        }
+        if result!=Some(true){return Err(Error::Uncertain);}
+        Ok(())
     }
     fn match_uid(&self,epoch:u32,uid:u32)->Result<(),Error>{
         if uid==0||!self.selected.is_some_and(|p|p.uid_validity==epoch){return Err(Error::Protocol);}

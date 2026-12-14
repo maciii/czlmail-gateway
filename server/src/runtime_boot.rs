@@ -88,6 +88,26 @@ impl PreparedRuntime{
         Ok(NativePorts::new(account.into(),index,provider,events))
     }
 
+
+    /// Build one optional account-bound Email/set + Email/import family over
+    /// the exact same native writer. No incoming HTTP request can mount it.
+    #[cfg(feature="provider-source")]
+    pub fn own_native_email_routes(&self,explicit:bool,user:&str,account:&str,lease:&crate::protocol::RunnerLease)
+        ->Result<crate::native_provider::NativeEmailRoutes,crate::native_provider::ProviderError>{
+        use crate::native_provider::{NativeEmailRoutes,ProviderError};
+        use crate::protocol::{
+            DetachedImportMount,DetachedMailWriteMount,batch_index::SqliteEmailChanges,email_import::ImportService,
+        };
+        let ports=self.prepare_native_ports(explicit,user,account,lease)?;
+        let source=| |self.host.owned_provider_context(user,account,lease).map(|(db,_)|db);
+        let uploads=crate::uploads::OwnedUploads::claim_existing(&self.lease.root().join("blobs"))
+            .map_err(|_|ProviderError::Protocol)?;
+        let drafts=ImportService::from_owned_parts(user.into(),account.into(),source()?,uploads.clone(),ports.clone());
+        let import=ImportService::from_owned_parts(user.into(),account.into(),source()?,uploads,ports.clone());
+        let changes=SqliteEmailChanges::new(source()?,ports.clone());
+        Ok(NativeEmailRoutes{ports,mail:DetachedMailWriteMount::new(lease.clone(),drafts,changes),
+            import:DetachedImportMount::new(lease.clone(),import)})
+    }
     pub fn claim_uploads<S:crate::protocol::blob_routes::UploadIdentitySource>(
         &self,source:S,
     )->Result<crate::protocol::blob_routes::DetachedBlobs<S>,RuntimeError>{
