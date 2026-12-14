@@ -1,0 +1,3823 @@
+{
+ "steps": [
+  {
+   "Email": 0,
+   "Mailbox": 0,
+   "Seq": 0,
+   "Thread": 0
+  },
+  {
+   "Email": 0,
+   "Mailbox": 0,
+   "Seq": 0,
+   "Thread": 0
+  },
+  {
+   "Email": 10,
+   "Mailbox": 11,
+   "Seq": 11,
+   "Thread": 8
+  },
+  {
+   "Email": 17,
+   "Mailbox": 16,
+   "Seq": 17,
+   "Thread": 8
+  },
+  {
+   "Email": 17,
+   "Mailbox": 18,
+   "Seq": 18,
+   "Thread": 8
+  },
+  {
+   "Email": 22,
+   "Mailbox": 21,
+   "Seq": 23,
+   "Thread": 23
+  },
+  {
+   "Email": 22,
+   "Mailbox": 21,
+   "Seq": 23,
+   "Thread": 23
+  },
+  {
+   "Email": 24,
+   "Mailbox": 26,
+   "Seq": 27,
+   "Thread": 27
+  },
+  {
+   "Email": 31,
+   "Mailbox": 30,
+   "Seq": 32,
+   "Thread": 32
+  },
+  {
+   "Email": 33,
+   "Mailbox": 35,
+   "Seq": 35,
+   "Thread": 34
+  },
+  {
+   "Email": 36,
+   "Mailbox": 38,
+   "Seq": 38,
+   "Thread": 37
+  },
+  {
+   "Email": 41,
+   "Mailbox": 43,
+   "Seq": 43,
+   "Thread": 40
+  },
+  {
+   "Email": 46,
+   "Mailbox": 47,
+   "Seq": 47,
+   "Thread": 40
+  },
+  {
+   "Email": 48,
+   "Mailbox": 49,
+   "Seq": 50,
+   "Thread": 50
+  },
+  {
+   "Email": 48,
+   "Mailbox": 49,
+   "Seq": 50,
+   "Thread": 50
+  }
+ ],
+ "hooks": [
+  {
+   "Email": 0,
+   "Mailbox": 0,
+   "Thread": 0
+  },
+  {
+   "Email": 10,
+   "Mailbox": 11,
+   "Thread": 8
+  },
+  {
+   "Email": 17,
+   "Mailbox": 16
+  },
+  {
+   "Mailbox": 18
+  },
+  {
+   "Email": 22,
+   "Mailbox": 21,
+   "Thread": 23
+  },
+  {
+   "Email": 24,
+   "Mailbox": 26,
+   "Thread": 27
+  },
+  {
+   "Email": 31,
+   "Mailbox": 30,
+   "Thread": 32
+  },
+  {
+   "Email": 33,
+   "Mailbox": 35,
+   "Thread": 34
+  },
+  {
+   "Email": 36,
+   "Mailbox": 38,
+   "Thread": 37
+  },
+  {
+   "Email": 41,
+   "Mailbox": 43,
+   "Thread": 40
+  },
+  {
+   "Email": 46,
+   "Mailbox": 47
+  },
+  {
+   "Email": 48,
+   "Mailbox": 49,
+   "Thread": 50
+  }
+ ],
+ "returned": [
+  null,
+  {
+   "Email": 0,
+   "Mailbox": 0,
+   "Thread": 0
+  },
+  {
+   "Email": 10,
+   "Mailbox": 11,
+   "Thread": 8
+  },
+  {
+   "Email": 17,
+   "Mailbox": 16
+  },
+  {
+   "Mailbox": 18
+  },
+  {
+   "Email": 22,
+   "Mailbox": 21,
+   "Thread": 23
+  },
+  null,
+  {
+   "Email": 24,
+   "Mailbox": 26,
+   "Thread": 27
+  },
+  {
+   "Email": 31,
+   "Mailbox": 30,
+   "Thread": 32
+  },
+  {
+   "Email": 33,
+   "Mailbox": 35,
+   "Thread": 34
+  },
+  {
+   "Email": 36,
+   "Mailbox": 38,
+   "Thread": 37
+  },
+  {
+   "Email": 41,
+   "Mailbox": 43,
+   "Thread": 40
+  },
+  {
+   "Email": 46,
+   "Mailbox": 47
+  },
+  {
+   "Email": 48,
+   "Mailbox": 49,
+   "Thread": 50
+  },
+  null
+ ],
+ "delivered": [
+  [
+   "e2",
+   "e5"
+  ]
+ ],
+ "reads": {
+  "deletedDraft": [
+   "{\"type\":\"text/plain\"}",
+   true
+  ],
+  "destroyed11": 0,
+  "destroyed12": 0,
+  "destroyed5": 1,
+  "folderUIDs": {
+   "1": {
+    "EmailID": "e2",
+    "ModSeq": 0,
+    "Keywords": "{}"
+   },
+   "11": {
+    "EmailID": "e6",
+    "ModSeq": 0,
+    "Keywords": "{\"$flagged\":true}"
+   }
+  },
+  "has9": true,
+  "mailboxUIDs": {
+   "5": {
+    "MailboxID": "mall",
+    "UID": 5,
+    "EmailID": "e5",
+    "ModSeq": 11
+   }
+  },
+  "merged11": 1,
+  "merged5": 0,
+  "orphans5": [
+   {
+    "ID": "e2",
+    "UpstreamID": "",
+    "MessageID": "2@x",
+    "Size": 200,
+    "ReceivedAt": "2026-01-02T03:04:05Z",
+    "From": "minbox"
+   },
+   {
+    "ID": "e3",
+    "UpstreamID": "",
+    "MessageID": "3@x",
+    "Size": 300,
+    "ReceivedAt": "2026-01-02T03:04:05Z",
+    "From": "minbox"
+   }
+  ],
+  "threadOf": {
+   "e1": "tq2lmquhldihabwpr",
+   "e2": "tq2lmquhldihabwpr",
+   "e3": "tq7etbuxopqgr4gfe",
+   "e4": "tlp5qvsdxesfeclwm",
+   "e5": "tlp5qvsdxesfeclwm",
+   "e6": "tynlpdhh25uvxvr7x",
+   "e7": "th5fn3gwlyxsiwshz",
+   "ep": "tq7etbuxopqgr4gfe"
+  },
+  "virtual8": [
+   "mlabel"
+  ]
+ },
+ "changes": [
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "mlabel",
+    "mtrash"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 0,
+   "step": 0,
+   "type": "Mailbox",
+   "updated": [
+    "minbox",
+    "mall",
+    "marchive"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 3,
+   "old": 0,
+   "step": 0,
+   "type": "Mailbox",
+   "updated": [
+    "minbox"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 9,
+   "old": 0,
+   "step": 0,
+   "type": "Mailbox",
+   "updated": [
+    "minbox",
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "e2",
+    "ep",
+    "e5",
+    "e6"
+   ],
+   "destroyed": [
+    "e1"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 0,
+   "step": 0,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "e2"
+   ],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 1,
+   "old": 0,
+   "step": 0,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "e2",
+    "e3"
+   ],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 4,
+   "old": 0,
+   "step": 0,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "tq7etbuxopqgr4gfe",
+    "tlp5qvsdxesfeclwm",
+    "tynlpdhh25uvxvr7x"
+   ],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 0,
+   "step": 0,
+   "type": "Thread",
+   "updated": [
+    "tq2lmquhldihabwpr"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 2,
+   "old": 0,
+   "step": 0,
+   "type": "Thread",
+   "updated": [
+    "tq2lmquhldihabwpr"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "tq7etbuxopqgr4gfe"
+   ],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 5,
+   "old": 0,
+   "step": 0,
+   "type": "Thread",
+   "updated": [
+    "tq2lmquhldihabwpr"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "mlabel",
+    "mtrash"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 0,
+   "step": 1,
+   "type": "Mailbox",
+   "updated": [
+    "minbox",
+    "mall",
+    "marchive"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 3,
+   "old": 0,
+   "step": 1,
+   "type": "Mailbox",
+   "updated": [
+    "minbox"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 9,
+   "old": 0,
+   "step": 1,
+   "type": "Mailbox",
+   "updated": [
+    "minbox",
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "e2",
+    "ep",
+    "e5",
+    "e6"
+   ],
+   "destroyed": [
+    "e1"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 0,
+   "step": 1,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "e2"
+   ],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 1,
+   "old": 0,
+   "step": 1,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "e2",
+    "e3"
+   ],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 4,
+   "old": 0,
+   "step": 1,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "tq7etbuxopqgr4gfe",
+    "tlp5qvsdxesfeclwm",
+    "tynlpdhh25uvxvr7x"
+   ],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 0,
+   "step": 1,
+   "type": "Thread",
+   "updated": [
+    "tq2lmquhldihabwpr"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 2,
+   "old": 0,
+   "step": 1,
+   "type": "Thread",
+   "updated": [
+    "tq2lmquhldihabwpr"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "tq7etbuxopqgr4gfe"
+   ],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 5,
+   "old": 0,
+   "step": 1,
+   "type": "Thread",
+   "updated": [
+    "tq2lmquhldihabwpr"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "mlabel",
+    "mtrash"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 11,
+   "step": 2,
+   "type": "Mailbox",
+   "updated": [
+    "minbox",
+    "mall",
+    "marchive"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 13,
+   "old": 11,
+   "step": 2,
+   "type": "Mailbox",
+   "updated": [
+    "minbox"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 15,
+   "old": 11,
+   "step": 2,
+   "type": "Mailbox",
+   "updated": [
+    "minbox",
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "e6"
+   ],
+   "destroyed": [
+    "e1",
+    "e4",
+    "e3"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 10,
+   "step": 2,
+   "type": "Email",
+   "updated": [
+    "e5",
+    "e2",
+    "ep"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 12,
+   "old": 10,
+   "step": 2,
+   "type": "Email",
+   "updated": [
+    "e1"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 14,
+   "old": 10,
+   "step": 2,
+   "type": "Email",
+   "updated": [
+    "e1",
+    "e4"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "tynlpdhh25uvxvr7x"
+   ],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 8,
+   "step": 2,
+   "type": "Thread",
+   "updated": [
+    "tq7etbuxopqgr4gfe",
+    "tq2lmquhldihabwpr",
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 23,
+   "old": 8,
+   "step": 2,
+   "type": "Thread",
+   "updated": [
+    "tq7etbuxopqgr4gfe"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 27,
+   "old": 8,
+   "step": 2,
+   "type": "Thread",
+   "updated": [
+    "tq7etbuxopqgr4gfe",
+    "tq2lmquhldihabwpr"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "mtrash",
+    "mlabel"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 16,
+   "step": 3,
+   "type": "Mailbox",
+   "updated": [
+    "marchive",
+    "minbox",
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 20,
+   "old": 16,
+   "step": 3,
+   "type": "Mailbox",
+   "updated": [
+    "marchive"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 26,
+   "old": 16,
+   "step": 3,
+   "type": "Mailbox",
+   "updated": [
+    "marchive",
+    "minbox"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "e6"
+   ],
+   "destroyed": [
+    "e3",
+    "e1",
+    "e4"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 17,
+   "step": 3,
+   "type": "Email",
+   "updated": [
+    "e2",
+    "ep",
+    "e5"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 19,
+   "old": 17,
+   "step": 3,
+   "type": "Email",
+   "updated": [
+    "e2"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e3"
+   ],
+   "max": 2,
+   "more": true,
+   "new": 22,
+   "old": 17,
+   "step": 3,
+   "type": "Email",
+   "updated": [
+    "e2"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "tynlpdhh25uvxvr7x"
+   ],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 8,
+   "step": 3,
+   "type": "Thread",
+   "updated": [
+    "tq7etbuxopqgr4gfe",
+    "tq2lmquhldihabwpr",
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 23,
+   "old": 8,
+   "step": 3,
+   "type": "Thread",
+   "updated": [
+    "tq7etbuxopqgr4gfe"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 27,
+   "old": 8,
+   "step": 3,
+   "type": "Thread",
+   "updated": [
+    "tq7etbuxopqgr4gfe",
+    "tq2lmquhldihabwpr"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [
+    "mtrash",
+    "mlabel"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 18,
+   "step": 4,
+   "type": "Mailbox",
+   "updated": [
+    "marchive",
+    "minbox",
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 20,
+   "old": 18,
+   "step": 4,
+   "type": "Mailbox",
+   "updated": [
+    "marchive"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 26,
+   "old": 18,
+   "step": 4,
+   "type": "Mailbox",
+   "updated": [
+    "marchive",
+    "minbox"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "e6"
+   ],
+   "destroyed": [
+    "e3",
+    "e1",
+    "e4"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 17,
+   "step": 4,
+   "type": "Email",
+   "updated": [
+    "e2",
+    "ep",
+    "e5"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 19,
+   "old": 17,
+   "step": 4,
+   "type": "Email",
+   "updated": [
+    "e2"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e3"
+   ],
+   "max": 2,
+   "more": true,
+   "new": 22,
+   "old": 17,
+   "step": 4,
+   "type": "Email",
+   "updated": [
+    "e2"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "tynlpdhh25uvxvr7x"
+   ],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 8,
+   "step": 4,
+   "type": "Thread",
+   "updated": [
+    "tq7etbuxopqgr4gfe",
+    "tq2lmquhldihabwpr",
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 23,
+   "old": 8,
+   "step": 4,
+   "type": "Thread",
+   "updated": [
+    "tq7etbuxopqgr4gfe"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 27,
+   "old": 8,
+   "step": 4,
+   "type": "Thread",
+   "updated": [
+    "tq7etbuxopqgr4gfe",
+    "tq2lmquhldihabwpr"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [
+    "mtrash",
+    "mlabel"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 21,
+   "step": 5,
+   "type": "Mailbox",
+   "updated": [
+    "marchive",
+    "minbox",
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 25,
+   "old": 21,
+   "step": 5,
+   "type": "Mailbox",
+   "updated": [
+    "marchive"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 26,
+   "old": 21,
+   "step": 5,
+   "type": "Mailbox",
+   "updated": [
+    "marchive",
+    "minbox"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "e6"
+   ],
+   "destroyed": [
+    "e1",
+    "e4"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 22,
+   "step": 5,
+   "type": "Email",
+   "updated": [
+    "ep",
+    "e5"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e1"
+   ],
+   "max": 1,
+   "more": true,
+   "new": 24,
+   "old": 22,
+   "step": 5,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e1"
+   ],
+   "max": 2,
+   "more": true,
+   "new": 28,
+   "old": 22,
+   "step": 5,
+   "type": "Email",
+   "updated": [
+    "ep"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "tynlpdhh25uvxvr7x"
+   ],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 23,
+   "step": 5,
+   "type": "Thread",
+   "updated": [
+    "tq2lmquhldihabwpr",
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 27,
+   "old": 23,
+   "step": 5,
+   "type": "Thread",
+   "updated": [
+    "tq2lmquhldihabwpr"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 32,
+   "old": 23,
+   "step": 5,
+   "type": "Thread",
+   "updated": [
+    "tq2lmquhldihabwpr",
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [
+    "mtrash",
+    "mlabel"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 21,
+   "step": 6,
+   "type": "Mailbox",
+   "updated": [
+    "marchive",
+    "minbox",
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 25,
+   "old": 21,
+   "step": 6,
+   "type": "Mailbox",
+   "updated": [
+    "marchive"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 26,
+   "old": 21,
+   "step": 6,
+   "type": "Mailbox",
+   "updated": [
+    "marchive",
+    "minbox"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "e6"
+   ],
+   "destroyed": [
+    "e1",
+    "e4"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 22,
+   "step": 6,
+   "type": "Email",
+   "updated": [
+    "ep",
+    "e5"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e1"
+   ],
+   "max": 1,
+   "more": true,
+   "new": 24,
+   "old": 22,
+   "step": 6,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e1"
+   ],
+   "max": 2,
+   "more": true,
+   "new": 28,
+   "old": 22,
+   "step": 6,
+   "type": "Email",
+   "updated": [
+    "ep"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "tynlpdhh25uvxvr7x"
+   ],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 23,
+   "step": 6,
+   "type": "Thread",
+   "updated": [
+    "tq2lmquhldihabwpr",
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 27,
+   "old": 23,
+   "step": 6,
+   "type": "Thread",
+   "updated": [
+    "tq2lmquhldihabwpr"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 32,
+   "old": 23,
+   "step": 6,
+   "type": "Thread",
+   "updated": [
+    "tq2lmquhldihabwpr",
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [
+    "mtrash",
+    "mlabel"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 26,
+   "step": 7,
+   "type": "Mailbox",
+   "updated": [
+    "mall",
+    "minbox",
+    "marchive"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 29,
+   "old": 26,
+   "step": 7,
+   "type": "Mailbox",
+   "updated": [
+    "mtrash"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 30,
+   "old": 26,
+   "step": 7,
+   "type": "Mailbox",
+   "updated": [
+    "mtrash",
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "e6"
+   ],
+   "destroyed": [
+    "e4"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 24,
+   "step": 7,
+   "type": "Email",
+   "updated": [
+    "ep",
+    "e5"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 28,
+   "old": 24,
+   "step": 7,
+   "type": "Email",
+   "updated": [
+    "ep"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 31,
+   "old": 24,
+   "step": 7,
+   "type": "Email",
+   "updated": [
+    "ep",
+    "e5"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "tynlpdhh25uvxvr7x"
+   ],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 27,
+   "step": 7,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 32,
+   "old": 27,
+   "step": 7,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "tynlpdhh25uvxvr7x"
+   ],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 34,
+   "old": 27,
+   "step": 7,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [
+    "mlabel",
+    "mtrash"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 30,
+   "step": 8,
+   "type": "Mailbox",
+   "updated": [
+    "minbox",
+    "marchive",
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 35,
+   "old": 30,
+   "step": 8,
+   "type": "Mailbox",
+   "updated": [
+    "minbox"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 43,
+   "old": 30,
+   "step": 8,
+   "type": "Mailbox",
+   "updated": [
+    "minbox",
+    "marchive"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "e6"
+   ],
+   "destroyed": [
+    "e4"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 31,
+   "step": 8,
+   "type": "Email",
+   "updated": [
+    "ep"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "e6"
+   ],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 33,
+   "old": 31,
+   "step": 8,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "e6"
+   ],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 41,
+   "old": 31,
+   "step": 8,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "tynlpdhh25uvxvr7x"
+   ],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 32,
+   "step": 8,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "tynlpdhh25uvxvr7x"
+   ],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 34,
+   "old": 32,
+   "step": 8,
+   "type": "Thread",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [
+    "tynlpdhh25uvxvr7x"
+   ],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 40,
+   "old": 32,
+   "step": 8,
+   "type": "Thread",
+   "updated": []
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [
+    "mlabel",
+    "mtrash"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 35,
+   "step": 9,
+   "type": "Mailbox",
+   "updated": [
+    "marchive",
+    "minbox",
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 38,
+   "old": 35,
+   "step": 9,
+   "type": "Mailbox",
+   "updated": [
+    "marchive"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 43,
+   "old": 35,
+   "step": 9,
+   "type": "Mailbox",
+   "updated": [
+    "marchive",
+    "minbox"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e4"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 33,
+   "step": 9,
+   "type": "Email",
+   "updated": [
+    "e6",
+    "ep"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 39,
+   "old": 33,
+   "step": 9,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 41,
+   "old": 33,
+   "step": 9,
+   "type": "Email",
+   "updated": [
+    "e6"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 34,
+   "step": 9,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 40,
+   "old": 34,
+   "step": 9,
+   "type": "Thread",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 50,
+   "old": 34,
+   "step": 9,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [
+    "mlabel",
+    "mtrash"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 38,
+   "step": 10,
+   "type": "Mailbox",
+   "updated": [
+    "minbox",
+    "marchive",
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 42,
+   "old": 38,
+   "step": 10,
+   "type": "Mailbox",
+   "updated": [
+    "minbox"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": true,
+   "new": 43,
+   "old": 38,
+   "step": 10,
+   "type": "Mailbox",
+   "updated": [
+    "minbox",
+    "marchive"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e7",
+    "e4"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 36,
+   "step": 10,
+   "type": "Email",
+   "updated": [
+    "e6",
+    "ep"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e7"
+   ],
+   "max": 1,
+   "more": true,
+   "new": 39,
+   "old": 36,
+   "step": 10,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e7"
+   ],
+   "max": 2,
+   "more": true,
+   "new": 41,
+   "old": 36,
+   "step": 10,
+   "type": "Email",
+   "updated": [
+    "e6"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "th5fn3gwlyxsiwshz"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 37,
+   "step": 10,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "th5fn3gwlyxsiwshz"
+   ],
+   "max": 1,
+   "more": true,
+   "new": 40,
+   "old": 37,
+   "step": 10,
+   "type": "Thread",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "th5fn3gwlyxsiwshz"
+   ],
+   "max": 2,
+   "more": false,
+   "new": 50,
+   "old": 37,
+   "step": 10,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [
+    "mlabel",
+    "mtrash"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 43,
+   "step": 11,
+   "type": "Mailbox",
+   "updated": [
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "mlabel"
+   ],
+   "max": 1,
+   "more": true,
+   "new": 45,
+   "old": 43,
+   "step": 11,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "mlabel",
+    "mtrash"
+   ],
+   "max": 2,
+   "more": true,
+   "new": 47,
+   "old": 43,
+   "step": 11,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e4"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 41,
+   "step": 11,
+   "type": "Email",
+   "updated": [
+    "ep"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 44,
+   "old": 41,
+   "step": 11,
+   "type": "Email",
+   "updated": [
+    "e4"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e4"
+   ],
+   "max": 2,
+   "more": false,
+   "new": 48,
+   "old": 41,
+   "step": 11,
+   "type": "Email",
+   "updated": [
+    "ep"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 40,
+   "step": 11,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 50,
+   "old": 40,
+   "step": 11,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 50,
+   "old": 40,
+   "step": 11,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 47,
+   "step": 12,
+   "type": "Mailbox",
+   "updated": [
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 49,
+   "old": 47,
+   "step": 12,
+   "type": "Mailbox",
+   "updated": [
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 49,
+   "old": 47,
+   "step": 12,
+   "type": "Mailbox",
+   "updated": [
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e4"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 46,
+   "step": 12,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e4"
+   ],
+   "max": 1,
+   "more": false,
+   "new": 48,
+   "old": 46,
+   "step": 12,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e4"
+   ],
+   "max": 2,
+   "more": false,
+   "new": 48,
+   "old": 46,
+   "step": 12,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 40,
+   "step": 12,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 50,
+   "old": 40,
+   "step": 12,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 50,
+   "old": 40,
+   "step": 12,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 49,
+   "step": 13,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 49,
+   "old": 49,
+   "step": 13,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 49,
+   "old": 49,
+   "step": 13,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 48,
+   "step": 13,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 48,
+   "old": 48,
+   "step": 13,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 48,
+   "old": 48,
+   "step": 13,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 50,
+   "step": 13,
+   "type": "Thread",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 50,
+   "old": 50,
+   "step": 13,
+   "type": "Thread",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 50,
+   "old": 50,
+   "step": 13,
+   "type": "Thread",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 49,
+   "step": 14,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 49,
+   "old": 49,
+   "step": 14,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 49,
+   "old": 49,
+   "step": 14,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 48,
+   "step": 14,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 48,
+   "old": 48,
+   "step": 14,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 48,
+   "old": 48,
+   "step": 14,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 50,
+   "step": 14,
+   "type": "Thread",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 50,
+   "old": 50,
+   "step": 14,
+   "type": "Thread",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 50,
+   "old": 50,
+   "step": 14,
+   "type": "Thread",
+   "updated": []
+  }
+ ],
+ "tables": {
+  "changelog": [
+   [
+    "seq",
+    "type",
+    "object_id",
+    "kind",
+    "created_at"
+   ],
+   [
+    "41",
+    "'Email'",
+    "'e6'",
+    "'updated'",
+    "'2026-12-14 16:38:34.7969136+00:00'"
+   ],
+   [
+    "42",
+    "'Mailbox'",
+    "'minbox'",
+    "'counts'",
+    "'2026-12-14 16:38:34.7969136+00:00'"
+   ],
+   [
+    "43",
+    "'Mailbox'",
+    "'marchive'",
+    "'counts'",
+    "'2026-12-14 16:38:34.7969136+00:00'"
+   ],
+   [
+    "44",
+    "'Email'",
+    "'e4'",
+    "'updated'",
+    "'2026-12-14 16:38:34.7974587+00:00'"
+   ],
+   [
+    "45",
+    "'Mailbox'",
+    "'mlabel'",
+    "'destroyed'",
+    "'2026-12-14 16:38:34.7974587+00:00'"
+   ],
+   [
+    "46",
+    "'Email'",
+    "'ep'",
+    "'updated'",
+    "'2026-12-14 16:38:34.7974587+00:00'"
+   ],
+   [
+    "47",
+    "'Mailbox'",
+    "'mtrash'",
+    "'destroyed'",
+    "'2026-12-14 16:38:34.7974587+00:00'"
+   ],
+   [
+    "48",
+    "'Email'",
+    "'e4'",
+    "'destroyed'",
+    "'2026-12-14 16:38:34.7985333+00:00'"
+   ],
+   [
+    "49",
+    "'Mailbox'",
+    "'mall'",
+    "'counts'",
+    "'2026-12-14 16:38:34.7985333+00:00'"
+   ],
+   [
+    "50",
+    "'Thread'",
+    "'tlp5qvsdxesfeclwm'",
+    "'updated'",
+    "'2026-12-14 16:38:34.7985333+00:00'"
+   ]
+  ],
+  "deleted_drafts": [
+   [
+    "email_id",
+    "body_structure",
+    "deleted_at"
+   ],
+   [
+    "'e1'",
+    "'{\"type\":\"text/plain\"}'",
+    "'2026-12-14 16:38:34.7933395+00:00'"
+   ]
+  ],
+  "email_refs": [
+   [
+    "message_id",
+    "email_id"
+   ],
+   [
+    "'1@x'",
+    "'e2'"
+   ],
+   [
+    "'4@x'",
+    "'e5'"
+   ],
+   [
+    "'p@x'",
+    "'e5'"
+   ]
+  ],
+  "emails": [
+   [
+    "id",
+    "thread_id",
+    "upstream_id",
+    "upstream_thread_id",
+    "message_id",
+    "in_reply_to",
+    "refs",
+    "subject",
+    "from_addr",
+    "sender",
+    "reply_to",
+    "to_addr",
+    "cc",
+    "bcc",
+    "sent_at",
+    "received_at",
+    "size",
+    "preview",
+    "has_attachment",
+    "keywords",
+    "seen",
+    "flagged",
+    "draft",
+    "answered",
+    "body_structure",
+    "orphaned_from",
+    "trash_labels",
+    "created_at"
+   ],
+   [
+    "'e2'",
+    "'tq2lmquhldihabwpr'",
+    "''",
+    "''",
+    "'2@x'",
+    "'[]'",
+    "'[]'",
+    "'S e2'",
+    "'[{\"name\":\"A\",\"email\":\"a@example.com\"}]'",
+    "'[]'",
+    "'[]'",
+    "'[]'",
+    "'[]'",
+    "'[]'",
+    "NULL",
+    "'2026-01-02 03:04:05+00:00'",
+    "200",
+    "'p e2'",
+    "0",
+    "'{}'",
+    "0",
+    "0",
+    "0",
+    "0",
+    "'{\"type\":\"text/plain\"}'",
+    "''",
+    "''",
+    "'2026-12-14 16:38:34.78884+00:00'"
+   ],
+   [
+    "'e5'",
+    "'tlp5qvsdxesfeclwm'",
+    "'oid:C'",
+    "'gm1'",
+    "'r@x'",
+    "'[]'",
+    "'[]'",
+    "'replaced'",
+    "'[{\"name\":\"A\",\"email\":\"a@example.com\"}]'",
+    "'[]'",
+    "'[]'",
+    "'[]'",
+    "'[]'",
+    "'[]'",
+    "NULL",
+    "'2026-01-02 03:04:05+00:00'",
+    "610",
+    "'p ignored2'",
+    "0",
+    "'{}'",
+    "0",
+    "0",
+    "0",
+    "0",
+    "'{\"type\":\"text/plain\"}'",
+    "''",
+    "''",
+    "'2026-12-14 16:38:34.7895125+00:00'"
+   ],
+   [
+    "'e6'",
+    "'tynlpdhh25uvxvr7x'",
+    "''",
+    "''",
+    "'m@x'",
+    "'[]'",
+    "'[]'",
+    "'S e6'",
+    "'[{\"name\":\"A\",\"email\":\"a@example.com\"}]'",
+    "'[]'",
+    "'[]'",
+    "'[]'",
+    "'[]'",
+    "'[]'",
+    "NULL",
+    "'2026-01-02 03:04:05+00:00'",
+    "50",
+    "'p e6'",
+    "0",
+    "'{\"$flagged\":true}'",
+    "0",
+    "1",
+    "0",
+    "0",
+    "'{\"type\":\"text/plain\"}'",
+    "''",
+    "''",
+    "'2026-12-14 16:38:34.7952517+00:00'"
+   ],
+   [
+    "'ep'",
+    "'tq7etbuxopqgr4gfe'",
+    "'oid:B'",
+    "''",
+    "'p@x'",
+    "'[]'",
+    "'[]'",
+    "'S ep'",
+    "'[{\"name\":\"A\",\"email\":\"a@example.com\"}]'",
+    "'[]'",
+    "'[]'",
+    "'[]'",
+    "'[]'",
+    "'[]'",
+    "NULL",
+    "'2026-03-04 05:06:07.123456789+00:00'",
+    "410",
+    "'p ignored'",
+    "0",
+    "'{\"$answered\":true,\"$seen\":true}'",
+    "1",
+    "0",
+    "0",
+    "1",
+    "'{\"type\":\"text/plain\"}'",
+    "''",
+    "''",
+    "'2026-12-14 16:38:34.7895125+00:00'"
+   ]
+  ],
+  "index_meta": [
+   [
+    "id",
+    "generation",
+    "seq",
+    "mailbox_seq",
+    "email_seq",
+    "thread_seq",
+    "min_seq",
+    "ready",
+    "last_full_sync",
+    "updated_at"
+   ],
+   [
+    "1",
+    "1797266314",
+    "50",
+    "49",
+    "48",
+    "50",
+    "40",
+    "1",
+    "'2026-03-04 05:06:07.123456789+00:00'",
+    "'2026-12-14 16:38:34.8133218+00:00'"
+   ]
+  ],
+  "mailboxes": [
+   [
+    "id",
+    "name",
+    "delimiter",
+    "parent_id",
+    "role",
+    "attrs",
+    "no_select",
+    "subscribed",
+    "sort_order",
+    "upstream_id",
+    "hidden",
+    "virtual",
+    "label",
+    "uid_validity",
+    "uid_next",
+    "highest_mod_seq",
+    "messages",
+    "unseen",
+    "synced_at",
+    "changed_at"
+   ],
+   [
+    "'mall'",
+    "'[Gmail]/All Mail'",
+    "''",
+    "''",
+    "''",
+    "'[]'",
+    "0",
+    "0",
+    "0",
+    "'F1'",
+    "1",
+    "0",
+    "''",
+    "0",
+    "0",
+    "0",
+    "0",
+    "0",
+    "NULL",
+    "NULL"
+   ],
+   [
+    "'marchive'",
+    "'Archive2'",
+    "'/'",
+    "''",
+    "'archive'",
+    "'[]'",
+    "0",
+    "0",
+    "2",
+    "''",
+    "0",
+    "0",
+    "''",
+    "0",
+    "0",
+    "0",
+    "0",
+    "0",
+    "NULL",
+    "NULL"
+   ],
+   [
+    "'minbox'",
+    "'INBOX'",
+    "'/'",
+    "''",
+    "'inbox'",
+    "'[\"\\\\HasNoChildren\"]'",
+    "0",
+    "1",
+    "0",
+    "''",
+    "0",
+    "0",
+    "''",
+    "1",
+    "20",
+    "3",
+    "1",
+    "0",
+    "'2026-03-04 05:06:07.123456789+00:00'",
+    "'2026-01-02 03:04:05+00:00'"
+   ]
+  ],
+  "memberships": [
+   [
+    "mailbox_id",
+    "uid",
+    "email_id",
+    "mod_seq"
+   ],
+   [
+    "'mall'",
+    "5",
+    "'e5'",
+    "11"
+   ],
+   [
+    "'marchive'",
+    "1",
+    "'e2'",
+    "0"
+   ],
+   [
+    "'marchive'",
+    "11",
+    "'e6'",
+    "0"
+   ],
+   [
+    "'minbox'",
+    "4",
+    "'ep'",
+    "0"
+   ]
+  ],
+  "sqlite_sequence": [
+   [
+    "name",
+    "seq"
+   ],
+   [
+    "'index_meta'",
+    "1"
+   ]
+  ]
+ },
+ "trimmed": 40,
+ "afterTrim": [
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 0,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 0,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 0,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 0,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 0,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 0,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 0,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 0,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 0,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 1,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 1,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 1,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 1,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 1,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 1,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 1,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 1,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 1,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 2,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 2,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 2,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 2,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 2,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 2,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 2,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 2,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 2,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 3,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 3,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 3,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 3,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 3,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 3,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 3,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 3,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 3,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 4,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 4,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 4,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 4,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 4,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 4,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 4,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 4,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 4,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 5,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 5,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 5,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 5,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 5,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 5,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 5,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 5,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 5,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 6,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 6,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 6,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 6,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 6,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 6,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 6,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 6,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 6,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 7,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 7,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 7,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 7,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 7,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 7,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 7,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 7,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 7,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 8,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 8,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 8,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 8,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 8,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 8,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 8,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 8,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 8,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 9,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 9,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 9,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 9,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 9,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 9,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 9,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 9,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 9,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 10,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 10,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 10,
+   "type": "Mailbox"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 10,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 10,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 10,
+   "type": "Email"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 0,
+   "step": 10,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 1,
+   "step": 10,
+   "type": "Thread"
+  },
+  {
+   "error": "cannotCalculateChanges",
+   "max": 2,
+   "step": 10,
+   "type": "Thread"
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [
+    "mlabel",
+    "mtrash"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 43,
+   "step": 11,
+   "type": "Mailbox",
+   "updated": [
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "mlabel"
+   ],
+   "max": 1,
+   "more": true,
+   "new": 45,
+   "old": 43,
+   "step": 11,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "mlabel",
+    "mtrash"
+   ],
+   "max": 2,
+   "more": true,
+   "new": 47,
+   "old": 43,
+   "step": 11,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e4"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 41,
+   "step": 11,
+   "type": "Email",
+   "updated": [
+    "ep"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": true,
+   "new": 44,
+   "old": 41,
+   "step": 11,
+   "type": "Email",
+   "updated": [
+    "e4"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e4"
+   ],
+   "max": 2,
+   "more": false,
+   "new": 48,
+   "old": 41,
+   "step": 11,
+   "type": "Email",
+   "updated": [
+    "ep"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 40,
+   "step": 11,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 50,
+   "old": 40,
+   "step": 11,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 50,
+   "old": 40,
+   "step": 11,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 47,
+   "step": 12,
+   "type": "Mailbox",
+   "updated": [
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 49,
+   "old": 47,
+   "step": 12,
+   "type": "Mailbox",
+   "updated": [
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": true,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 49,
+   "old": 47,
+   "step": 12,
+   "type": "Mailbox",
+   "updated": [
+    "mall"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e4"
+   ],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 46,
+   "step": 12,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e4"
+   ],
+   "max": 1,
+   "more": false,
+   "new": 48,
+   "old": 46,
+   "step": 12,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [
+    "e4"
+   ],
+   "max": 2,
+   "more": false,
+   "new": 48,
+   "old": 46,
+   "step": 12,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 40,
+   "step": 12,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 50,
+   "old": 40,
+   "step": 12,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 50,
+   "old": 40,
+   "step": 12,
+   "type": "Thread",
+   "updated": [
+    "tlp5qvsdxesfeclwm"
+   ]
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 49,
+   "step": 13,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 49,
+   "old": 49,
+   "step": 13,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 49,
+   "old": 49,
+   "step": 13,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 48,
+   "step": 13,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 48,
+   "old": 48,
+   "step": 13,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 48,
+   "old": 48,
+   "step": 13,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 50,
+   "step": 13,
+   "type": "Thread",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 50,
+   "old": 50,
+   "step": 13,
+   "type": "Thread",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 50,
+   "old": 50,
+   "step": 13,
+   "type": "Thread",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 49,
+   "old": 49,
+   "step": 14,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 49,
+   "old": 49,
+   "step": 14,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 49,
+   "old": 49,
+   "step": 14,
+   "type": "Mailbox",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 48,
+   "old": 48,
+   "step": 14,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 48,
+   "old": 48,
+   "step": 14,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 48,
+   "old": 48,
+   "step": 14,
+   "type": "Email",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 0,
+   "more": false,
+   "new": 50,
+   "old": 50,
+   "step": 14,
+   "type": "Thread",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 1,
+   "more": false,
+   "new": 50,
+   "old": 50,
+   "step": 14,
+   "type": "Thread",
+   "updated": []
+  },
+  {
+   "countsOnly": false,
+   "created": [],
+   "destroyed": [],
+   "max": 2,
+   "more": false,
+   "new": 50,
+   "old": 50,
+   "step": 14,
+   "type": "Thread",
+   "updated": []
+  }
+ ]
+}
