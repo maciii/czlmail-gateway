@@ -247,9 +247,9 @@ impl<A: Authenticator> ExistingGateway<A> {
     }
 
 
-    pub fn route_detached_mail_writes<A:crate::protocol::email_import::AccountAppender,
+    pub fn route_detached_mail_writes<P:crate::protocol::email_import::AccountAppender,
         B:crate::protocol::batch_email::OwnedEmailChanges>(
-        &self,req:Request<Vec<u8>>,mount:&crate::protocol::DetachedMailWriteMount<A,B>,
+        &self,req:Request<Vec<u8>>,mount:&crate::protocol::DetachedMailWriteMount<P,B>,
     )->Option<Response<Vec<u8>>>{
         self.application.route_in_detached_mail_writes(req,mount)
     }

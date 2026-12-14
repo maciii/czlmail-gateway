@@ -1,8 +1,7 @@
 //! First native sync on a not-yet-visible Go-shaped index. Restore progress
 //! from the existing physical keys; publish the first state only when every
 //! listed folder has been checked against a complete provider inventory.
-use super::{imap_wire::RemoteFolder,native_append::{id,Incoming,StoreMode,store_in}},
-    super::ProviderError;
+use super::{ProviderError,imap_wire::RemoteFolder,native_append::{id,Incoming,StoreMode,store_in}};
 use chrono::{DateTime,Utc};
 use rusqlite::{Connection,OptionalExtension,TransactionBehavior,params};
 use std::collections::{BTreeMap,BTreeSet};

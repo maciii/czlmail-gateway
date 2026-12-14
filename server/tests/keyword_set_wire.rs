@@ -671,7 +671,7 @@ fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
         std::collections::BTreeMap<String, bool>>(&raw).unwrap()
         .into_iter().filter_map(|(name, on)| on.then_some(name)).collect();
     assert!(observed.contains("$seen"));
-    assert!(observed.insert("repair"));
+    assert!(observed.insert("repair".to_owned()));
 
     let counters = RepairCounters { scheduled: Cell::new(0), stores: RefCell::new(Vec::new()) };
     let hub = DetachedEventHub::default();

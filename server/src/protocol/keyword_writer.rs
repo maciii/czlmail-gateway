@@ -171,8 +171,11 @@ pub trait StartupSyncedBackend: KeywordBackend {
     fn startup_sync_state(&mut self) -> Result<String, Error>;
 }
 
-impl<B: StartupSyncedBackend> ScopedKeywordOwner<B> {
+impl<B> ScopedKeywordOwner<B> {
     pub(super) fn write_blocked(&self)->bool{self.writer.write_blocked()}
+}
+
+impl<B: StartupSyncedBackend> ScopedKeywordOwner<B> {
     pub fn after_startup_sync(mut backend: B) -> Result<Self, Error> {
         let epoch_state = backend.startup_sync_state()?;
         backend.ready()?;

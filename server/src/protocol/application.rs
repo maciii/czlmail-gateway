@@ -229,9 +229,9 @@ impl<A: Authenticator> Application<A> {
     }
 
 
-    pub fn route_in_detached_mail_writes<A:super::email_import::AccountAppender,
+    pub fn route_in_detached_mail_writes<P:super::email_import::AccountAppender,
         B:super::batch_email::OwnedEmailChanges>(
-        &self,req:Request<Vec<u8>>,mount:&super::DetachedMailWriteMount<A,B>,
+        &self,req:Request<Vec<u8>>,mount:&super::DetachedMailWriteMount<P,B>,
     )->Option<Response<Vec<u8>>>{
         self.route_inner(req,super::owned_dispatch::Routing::Single(mount))
     }

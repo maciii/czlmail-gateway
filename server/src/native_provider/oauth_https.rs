@@ -118,7 +118,6 @@ pub(super) fn gmail_send(token:&str,raw:&[u8],thread:Option<&str>,proxy:Option<A
     if raw.len()>35_000_000||token.is_empty()||token.len()>16_384||!token.bytes().all(|b|(0x21..=0x7e).contains(&b)){
         return Err(Error::Protocol);
     }
-    let encoded=Zeroizing::new(URL_SAFE_NO_PAD.encode(raw));
     #[derive(serde::Serialize)]
     struct Send<'a>{
         raw:&'a str,
