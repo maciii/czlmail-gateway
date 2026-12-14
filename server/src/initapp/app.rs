@@ -4,6 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
+use axum::middleware::from_fn_with_state;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use chrono::Utc;
@@ -75,6 +76,8 @@ pub struct App {
     stop: CancellationToken,
     /// Work started by user invalidations.
     bg: TaskTracker,
+    /// Admin API requests, which run to the end even when the client hangs up.
+    requests: TaskTracker,
 }
 
 /// Tunes an [`App`] for tests; the default is production.
@@ -255,6 +258,7 @@ pub async fn new_app_with(
         secure_cookies: cfg.secure_cookies(),
     });
 
+    let requests = TaskTracker::new();
     let router = new_router(Routes {
         client_ip,
         health: Health {
@@ -265,6 +269,7 @@ pub async fn new_app_with(
             admin,
             upstreams: Arc::clone(&upstreams),
             overview: Arc::clone(&overview),
+            requests: requests.clone(),
         }),
         jmap: Some(Arc::clone(&jmap)),
         czlmail: Some(CzlmailConfig { gateway }),
@@ -285,6 +290,7 @@ pub async fn new_app_with(
         system,
         stop,
         bg,
+        requests,
     })
 }
 
@@ -399,20 +405,25 @@ fn tasks(
 
 impl App {
     /// Serves the gateway on `listener` until `shutdown` is cancelled. Open EventSource
-    /// streams are ended first (they never go idle), then in-flight requests get
-    /// [`super::SHUTDOWN_GRACE`].
+    /// streams are ended first (they never go idle), then in-flight requests, also those
+    /// whose client hung up, get [`super::SHUTDOWN_GRACE`].
     pub async fn serve(
         &self,
         listener: TcpListener,
         shutdown: CancellationToken,
     ) -> Result<(), Error> {
         let jmap = Arc::clone(&self.jmap);
+        let requests = self.requests.clone();
         http::serve(
             listener,
             self.router.clone(),
             GO_TIMEOUTS,
             shutdown,
-            async move { jmap.close().await },
+            async move {
+                jmap.close().await;
+                requests.close();
+                requests.wait().await;
+            },
         )
         .await
     }
@@ -453,6 +464,8 @@ pub(super) struct AdminRoutes {
     pub(super) admin: Arc<Admin>,
     pub(super) upstreams: Arc<Upstreams>,
     pub(super) overview: Arc<Overview>,
+    /// Runs the admin handlers, see [`middleware::run_to_completion`].
+    pub(super) requests: TaskTracker,
 }
 
 /// The gateway's root router: health, the admin API and OAuth callback, the
@@ -464,7 +477,13 @@ pub(super) fn new_router(r: Routes) -> Router {
     if let Some(a) = r.admin {
         let session_routes =
             admin_upstreams::routes(a.upstreams).merge(admin_overview::routes(a.overview));
-        app = app.merge(router::admin_routes(a.admin, session_routes));
+        // Every admin route writes or answers small JSON; none streams.
+        app = app.merge(
+            router::admin_routes(a.admin, session_routes).layer(from_fn_with_state(
+                a.requests,
+                middleware::run_to_completion,
+            )),
+        );
     }
     if let Some(c) = r.czlmail {
         app = app.route(
