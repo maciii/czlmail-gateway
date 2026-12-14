@@ -21,6 +21,7 @@ use super::{
 use crate::database;
 use crate::model::{EmailSubmission, GoTime};
 use crate::pkg::jmapserver::Call;
+use crate::service::cpu_bound;
 use crate::service::upstream::{
     DeliveryResult, Outgoing, SendError, SendOptions, Sender, Upstream,
 };
@@ -205,7 +206,18 @@ impl Service {
             return Err(upstream_set_error(&e));
         }
         let raw = w.buf;
-        let hash = hex::encode(Sha256::digest(&raw));
+        let hashed = cpu_bound(raw.len(), move || {
+            let hash = hex::encode(Sha256::digest(&raw));
+            (raw, hash)
+        })
+        .await;
+        let (raw, hash) = match hashed {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::error!(account = %t.account_id, email = %email_id, err = %e, "hash draft");
+                return Err(SetError::new("serverFail", ""));
+            }
+        };
         let h = parse_header(&raw);
 
         // Duplicate guard: the same content again, or the same message after

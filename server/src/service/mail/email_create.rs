@@ -16,6 +16,7 @@ use super::{Account, Error, Service};
 use crate::pkg::jmapserver::{
     BlobError, Call, MAX_OBJECTS_IN_SET, MAX_SIZE_UPLOAD, MethodError, UPLOAD_PREFIX,
 };
+use crate::service::cpu_bound;
 use crate::service::mailindex::TYPE_EMAIL;
 
 /// Decodes an object of booleans, where null counts as false.
@@ -565,7 +566,10 @@ impl Service {
                     &[],
                 )));
             }
-            let n = attachment_node(at, &data, &up_type);
+            let body = cpu_bound(data.len(), move || base64_lines(&data))
+                .await
+                .map_err(|e| Error::Other(Box::new(e)))?;
+            let n = attachment_node(at, body, &up_type);
             if at.cid.is_some() && at.disposition.as_deref().is_none_or(|d| d == "inline") {
                 inline.push(n);
             } else {
@@ -693,7 +697,8 @@ fn normalize_crlf(s: &str) -> String {
     s.replace("\r\n", "\n").replace('\n', "\r\n")
 }
 
-fn attachment_node(at: &CreatePart, data: &[u8], upload_type: &str) -> MimeNode {
+/// An attachment part; `body` is its data from [`base64_lines`].
+fn attachment_node(at: &CreatePart, body: Vec<u8>, upload_type: &str) -> MimeNode {
     let mut typ = at.type_.as_str();
     if typ.is_empty() {
         typ = upload_type;
@@ -727,6 +732,11 @@ fn attachment_node(at: &CreatePart, data: &[u8], upload_type: &str) -> MimeNode 
         ));
     }
     h.push_str("Content-Transfer-Encoding: base64\r\n");
+    MimeNode::leaf(h, body)
+}
+
+/// Base64 in lines of 76 characters.
+fn base64_lines(data: &[u8]) -> Vec<u8> {
     let enc = encode_base64(data);
     let mut b = Vec::with_capacity(enc.len() + enc.len() / 76 * 2);
     let mut rest = enc.as_bytes();
@@ -736,7 +746,7 @@ fn attachment_node(at: &CreatePart, data: &[u8], upload_type: &str) -> MimeNode 
         rest = &rest[76..];
     }
     b.extend_from_slice(rest);
-    MimeNode::leaf(h, b)
+    b
 }
 
 /// A part being written: a leaf with its header, or a multipart.

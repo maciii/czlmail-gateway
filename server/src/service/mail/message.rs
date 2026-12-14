@@ -6,6 +6,7 @@ use std::task::{Context, Poll};
 use sqlx::{AssertSqlSafe, SqlitePool};
 use tokio::fs::File;
 use tokio::io::{AsyncRead, AsyncReadExt, ReadBuf};
+use tokio::task::JoinError;
 
 use super::body::{BodyLists, build_body};
 use super::cache::cache_key;
@@ -16,6 +17,7 @@ use super::gomime::{
 use super::mime_raw::{RawMessage, parse_raw_message};
 use super::{Account, Error, Service};
 use crate::pkg::imapc::BodyPart;
+use crate::service::cpu_bound;
 use crate::service::mailindex::{IndexEmail, IndexMembership};
 use crate::service::upstream;
 
@@ -110,7 +112,9 @@ impl Service {
             if raw.len() as u64 > MAX_RAW_PARSE {
                 return Err(Error::Other(Box::new(TooLarge(m.row.id.clone()))));
             }
-            let rm = parse_raw_message(&raw);
+            let rm = cpu_bound(raw.len(), move || parse_raw_message(&raw))
+                .await
+                .map_err(|e| Error::Other(Box::new(e)))?;
             root = Some(rm.root.clone());
             m.raw = Some(rm);
         }
@@ -187,6 +191,14 @@ pub(super) fn decode_transfer(data: &[u8], encoding: &str) -> (Vec<u8>, bool) {
         "quoted-printable" => decode_qp(data),
         _ => (data.to_vec(), false),
     }
+}
+
+/// [`decode_transfer`] off the runtime when the data is large.
+pub(super) async fn decode_transfer_owned(
+    data: Vec<u8>,
+    encoding: String,
+) -> Result<(Vec<u8>, bool), JoinError> {
+    cpu_bound(data.len(), move || decode_transfer(&data, &encoding)).await
 }
 
 enum Decoder {
