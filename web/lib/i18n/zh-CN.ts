@@ -574,7 +574,7 @@ export const zhCN = {
     uptime: "已运行",
     baseUrl: "网关地址",
     timeZone: "时区",
-    goVersion: "Go 版本",
+    goVersion: "运行时",
     database: "数据库",
     databaseOk: "正常",
     databaseDown: "不可用",

@@ -603,7 +603,7 @@ export const en: Messages = {
     uptime: "Uptime",
     baseUrl: "Gateway URL",
     timeZone: "Time zone",
-    goVersion: "Go version",
+    goVersion: "Runtime",
     database: "Database",
     databaseOk: "OK",
     databaseDown: "Unavailable",
