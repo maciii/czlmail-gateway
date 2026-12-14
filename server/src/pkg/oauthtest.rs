@@ -298,11 +298,7 @@ pub fn http_client() -> reqwest::Client {
 
 /// Makes ring the process-wide rustls provider, as the gateway does at start.
 pub fn install_crypto_provider() {
-    // ring is the gateway's only provider (no aws-lc for the cross-compiled
-    // image); rustls marks its constructor deprecated for lacking post-quantum
-    // key exchange.
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::pkg::netx::tls::install_default_provider();
 }
 
 fn bad_request(msg: &str) -> Response {

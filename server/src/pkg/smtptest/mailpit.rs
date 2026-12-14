@@ -68,12 +68,8 @@ pub fn mailpit() -> Option<Mailpit> {
         );
         return None;
     }
-    // reqwest builds its TLS stack even for plain http. ring is the only
-    // crypto provider the image may carry; it has no post-quantum key
-    // exchange, which is what the deprecation is about.
-    #[allow(deprecated)]
-    let provider = rustls::crypto::ring::default_provider();
-    let _ = provider.install_default();
+    // reqwest builds its TLS stack even for plain http.
+    crate::pkg::netx::tls::install_default_provider();
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()

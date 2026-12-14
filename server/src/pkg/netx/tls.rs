@@ -3,12 +3,32 @@
 //! empty (minimal containers) the Mozilla roots from `webpki-roots` are used.
 
 use std::io;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Once, OnceLock};
 
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, RootCertStore};
 
 use super::Conn;
+
+/// Makes ring the process-wide rustls crypto provider, for clients that do not get a
+/// configuration from [`default_client_config`] (reqwest clients without one). Later
+/// calls do nothing.
+pub fn install_default_provider() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        // Fails only when another provider was installed first, which then stays.
+        let _ = ring_provider().install_default();
+    });
+}
+
+#[expect(
+    deprecated,
+    reason = "ring is the only crypto backend the image may link; its provider has no PQ key exchange"
+)]
+/// The ring crypto provider; aws-lc must not be linked (the image is cross-compiled).
+pub fn ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
 
 /// The shared default client configuration (ring provider, system roots).
 pub fn default_client_config() -> Result<Arc<ClientConfig>, rustls::Error> {
@@ -16,16 +36,11 @@ pub fn default_client_config() -> Result<Arc<ClientConfig>, rustls::Error> {
     CONFIG.get_or_init(build_default).clone()
 }
 
-#[expect(
-    deprecated,
-    reason = "ring is the only crypto backend the image may link; its provider has no PQ key exchange"
-)]
 fn build_default() -> Result<Arc<ClientConfig>, rustls::Error> {
-    let config =
-        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()?
-            .with_root_certificates(root_store())
-            .with_no_client_auth();
+    let config = ClientConfig::builder_with_provider(Arc::new(ring_provider()))
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(root_store())
+        .with_no_client_auth();
     Ok(Arc::new(config))
 }
 
