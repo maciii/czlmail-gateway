@@ -34,7 +34,7 @@ http = "1.6.0"
 http-body = "1.1.0"
 http-body-util = "0.1.5"
 httpdate = "1.0.3"
-hyper = { version = "1.13.1", features = ["client", "http1"] }
+hyper = { version = "1.13.1", features = ["client", "server", "http1"] }
 hyper-util = { version = "0.1.22", features = ["tokio"] }
 p256 = { version = "0.14.0", default-features = false, features = ["ecdh", "arithmetic", "std"] }
 quoted_printable = "0.5.2"
