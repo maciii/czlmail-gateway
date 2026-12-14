@@ -1,0 +1,101 @@
+//! Compose the opted-in Rust Gateway from the exact existing Go layout and
+//! real legacy key envelopes. Merely preparing this graph opens no listener,
+//! starts no provider, and touches nothing outside the explicit data root.
+use crate::{
+    gateway_host::{DetachedHost,PendingClose},
+    go_keyring::{KeyError,LegacyKeyring,MasterKey,Rotation},
+    legacy_boot::{BootError,DetachedLegacyGateway,DetachedSnapshot},
+    legacy_rotation::RotateError,
+    legacy_schema::{CatalogueLease,SchemaError},
+    protocol::{BasicAuthenticator,BasicLimiter,ProcessClock},
+};
+use chrono::{DateTime,Utc};
+use std::{collections::BTreeMap,path::Path};
+use crate::admin_web::AdminWeb;
+
+pub type RustHost=DetachedHost<BasicAuthenticator<BasicLimiter<ProcessClock>>>;
+
+#[derive(Clone,Copy)]
+pub enum DataMode{ClosedGoCopy,NewCandidate}
+#[derive(Debug,thiserror::Error)]
+pub enum RuntimeError{
+    #[error("explicit Rust launch permission is required")]
+    Disabled,
+    #[error("the selected Go source data is unavailable")]
+    Boot(#[from] BootError),
+    #[error("schema or exclusive Rust ownership failed")]
+    Storage(#[from] SchemaError),
+    #[error("the supplied master key could not open the selected catalogue")]
+    Key(#[from] KeyError),
+    #[error("the owned Go key-envelope transaction failed")]
+    Rotation(#[from] RotateError),
+}
+pub struct PreparedRuntime{
+    host:RustHost,
+    ring:LegacyKeyring,
+    lease:CatalogueLease,
+    accounts:crate::protocol::admin_accounts::AdminAccounts,
+}
+impl PreparedRuntime{
+    pub fn open(
+        explicit_rollout:bool,root:&Path,mode:DataMode,public:&BTreeMap<String,String>,
+        version:&str,key:MasterKey,assets:Option<AdminWeb>,now:DateTime<Utc>,
+    )->Result<Self,RuntimeError>{
+        if !explicit_rollout{return Err(RuntimeError::Disabled);}
+        let checked=crate::startup::project(public,true);
+        if checked.get("error").is_some(){return Err(BootError::PublicConfig.into());}
+        let lease=match mode{
+            DataMode::ClosedGoCopy=>CatalogueLease::open_closed_copy(root)?,
+            DataMode::NewCandidate=>CatalogueLease::create_empty(root)?,
+        };
+        let mut connection=lease.open_main()?;
+        let ring=match mode{
+            DataMode::ClosedGoCopy=>LegacyKeyring::load_existing(&connection,key)?,
+            DataMode::NewCandidate=>LegacyKeyring::initialize_empty(&mut connection,key,now)?,
+        };
+        drop(connection);
+        let owned=DetachedSnapshot::claim_closed_copy(lease.root())?;
+        let graph:DetachedLegacyGateway=DetachedLegacyGateway::open_authenticated_copy(owned,public,version)?;
+        let mut host=DetachedHost::from_gateway(graph,assets);
+        host.configure_public_peers(public)?;
+        let secure=public.get("GATEWAY_BASE_URL").and_then(|b|crate::startup::origin(b.trim()).ok()).is_some_and(|b|b.starts_with("https://"));
+        let accounts=crate::protocol::admin_accounts::AdminAccounts::from_owner(lease.open_main()?,secure);
+        host.bind_runtime_admin_accounts(accounts.clone()).map_err(|_|BootError::Application)?;
+        Ok(Self{host,ring,lease,accounts})
+    }
+    pub fn issue_setup(&self,now:DateTime<Utc>)->Result<Option<zeroize::Zeroizing<String>>,RuntimeError>{
+        self.accounts.issue_setup(now).map_err(|_|BootError::Application.into())
+    }
+    pub fn claim_uploads<S:crate::protocol::blob_routes::UploadIdentitySource>(
+        &self,source:S,
+    )->Result<crate::protocol::blob_routes::DetachedBlobs<S>,RuntimeError>{
+        let dir=self.lease.root().join("blobs");
+        let store=crate::uploads::OwnedUploads::claim_existing(&dir).map_err(|_|BootError::Application)?;
+        Ok(crate::protocol::blob_routes::DetachedBlobs::new(store,source))
+    }
+    pub fn host(&mut self)->&mut RustHost{&mut self.host}
+    pub(crate) fn ring(&self)->&LegacyKeyring{&self.ring}
+    pub(crate) fn owner(&self)->&CatalogueLease{&self.lease}
+    pub fn close(self)->Result<DetachedSnapshot,Self>{
+        let Self{host,ring,lease,accounts}=self;
+        match host.close(){
+            Ok(snapshot)=>{drop(accounts);drop(ring);drop(lease);Ok(snapshot)}
+            Err(PendingClose{host})=>Err(Self{host,ring,lease,accounts}),
+        }
+    }
+}
+/// Rotate only an inactive copy selected explicitly by its owner. No
+/// environment lookup, provider decrypt/read or runtime authorization.
+pub fn rotate_closed(
+    explicit_rollout:bool,root:&Path,older:MasterKey,newer:MasterKey,now:DateTime<Utc>,
+)->Result<usize,RuntimeError>{
+    if !explicit_rollout{return Err(RuntimeError::Disabled);}
+    let lease=CatalogueLease::open_closed_copy(root)?;
+    let mut snapshot=DetachedSnapshot::claim_closed_copy(lease.root())?;
+    let mut codec=Rotation::new(older,newer);
+    let changed=snapshot.rotate_detached_envelopes(&mut codec,now)?;
+    drop(codec);
+    drop(snapshot);
+    drop(lease);
+    Ok(changed)
+}

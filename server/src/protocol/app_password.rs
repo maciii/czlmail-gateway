@@ -111,7 +111,7 @@ fn app_prefix(password: &str) -> Option<&str> {
         .then_some(prefix)
 }
 
-fn did_match(budget: &HashBudget, password: &str, encoded: &str) -> Result<bool, AppPasswordError> {
+pub(super) fn did_match(budget: &HashBudget, password: &str, encoded: &str) -> Result<bool, AppPasswordError> {
     // Admit the original Go writer's canonical format. Do not allow
     // corrupted/foreign records to choose computation cost. Any extension
     // to other writer profiles needs its own compatibility and resource test.

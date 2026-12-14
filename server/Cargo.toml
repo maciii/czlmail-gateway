@@ -5,11 +5,22 @@ publish = false
 edition = "2024"
 rust-version = "1.100"
 
+[[bin]]
+name = "gateway-rust-candidate"
+path = "src/bin/gateway-rust-candidate.rs"
+required-features = ["candidate-cli"]
+
 [features]
+candidate-cli = ["socket-host","legacy-keyring","dep:ctrlc"]
 socket-host = ["offline-protocol"]
+legacy-keyring = ["offline-protocol","dep:ring","dep:base64","dep:zeroize"]
 offline-protocol = ["dep:http","dep:serde","dep:sha2","dep:chrono","dep:argon2","dep:headers"]
 
 [dependencies]
+ctrlc = { version = "=3.4.7", features = ["termination"], optional = true }
+ring = { version = "=0.17.14", optional = true }
+base64 = { version = "=0.22.1", optional = true }
+zeroize = { version = "=1.8.2", optional = true }
 headers = { version = "=0.4.1", optional = true }
 argon2 = { version = "=0.5.3", default-features = false, features = ["alloc","password-hash"], optional = true }
 chrono = { version = "=0.4.42", default-features = false, features = ["std"], optional = true }

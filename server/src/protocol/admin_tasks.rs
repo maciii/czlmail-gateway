@@ -18,7 +18,7 @@ pub(super) fn target(req:&Request<Vec<u8>>)->Option<&str>{
     if req.method()!=Method::POST{return None;}
     req.uri().path().strip_prefix(PREFIX)?.strip_suffix("/run").filter(|s|!s.is_empty()&&!s.contains('/'))
 }
-fn csrf(req:&Request<Vec<u8>>)->bool{
+pub(super) fn csrf(req:&Request<Vec<u8>>)->bool{
     let mut headers=req.headers().get_all("x-csrf-token").iter();
     let Some(given)=headers.next().and_then(|h|h.to_str().ok()) else{return false;};
     if headers.next().is_some(){return false;}

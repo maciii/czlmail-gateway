@@ -35,6 +35,8 @@ impl AdmissionClock for ProcessClock {
 #[derive(Clone, Copy)]
 pub struct TrustedPeer(IpAddr);
 impl TrustedPeer {
+    #[cfg(feature="legacy-keyring")]
+    pub(super) fn ip(&self)->IpAddr{self.0}
     pub fn from_transport(ip: IpAddr) -> Self {
         Self(ip)
     }

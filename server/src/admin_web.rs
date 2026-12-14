@@ -16,6 +16,60 @@ pub struct AdminWeb {
 }
 
 impl AdminWeb {
+    /// Load only the configured site's own static Next export. Requests
+    /// never select paths. Reject symlink, reparse, oversized, and partial
+    /// trees rather than reading outside the selected trusted build.
+    #[cfg(feature="candidate-cli")]
+    pub fn from_owned_static_tree(path:&std::path::Path)->Result<Self,InvalidExport>{
+        use std::{fs,io::Read,path::PathBuf};
+        let absolute=if path.is_absolute(){path.to_owned()}else{
+            std::env::current_dir().map_err(|_|InvalidExport)?.join(path)
+        };
+        if absolute.components().any(|c|matches!(c,std::path::Component::ParentDir)){
+            return Err(InvalidExport);
+        }
+        let plain=|m:&fs::Metadata|{
+            if m.file_type().is_symlink(){return false;}
+            #[cfg(windows)]{
+                use std::os::windows::fs::MetadataExt;
+                if m.file_attributes()&0x400!=0{return false;}
+            }
+            true
+        };
+        for dir in absolute.ancestors(){
+            let m=fs::symlink_metadata(dir).map_err(|_|InvalidExport)?;
+            if !plain(&m)||!m.is_dir(){return Err(InvalidExport);}
+        }
+        let root=absolute.canonicalize().map_err(|_|InvalidExport)?;
+        let mut todo:Vec<(PathBuf,String)>=vec![(root,String::new())];
+        let mut files=BTreeMap::new();
+        let mut count=0usize;
+        let mut bytes=0usize;
+        while let Some((current,prefix))=todo.pop(){
+            for entry in fs::read_dir(&current).map_err(|_|InvalidExport)?{
+                count+=1;
+                if count>16_384{return Err(InvalidExport);}
+                let entry=entry.map_err(|_|InvalidExport)?;
+                let name=entry.file_name();
+                let name=name.to_str().ok_or(InvalidExport)?;
+                let leaf=if prefix.is_empty(){name.to_owned()}else{format!("{prefix}/{name}")};
+                if !safe_path(&leaf)||leaf.len()>512{return Err(InvalidExport);}
+                let path=entry.path();
+                let m=fs::symlink_metadata(&path).map_err(|_|InvalidExport)?;
+                if !plain(&m){return Err(InvalidExport);}
+                if m.is_dir(){todo.push((path,leaf));continue;}
+                if !m.is_file()||m.len()>32*1024*1024{return Err(InvalidExport);}
+                bytes=bytes.checked_add(m.len() as usize).filter(|n|*n<=256*1024*1024).ok_or(InvalidExport)?;
+                let f=fs::File::open(path).map_err(|_|InvalidExport)?;
+                let mut content=Vec::with_capacity(m.len() as usize);
+                f.take(m.len()+1).read_to_end(&mut content).map_err(|_|InvalidExport)?;
+                if content.len()!=m.len() as usize{return Err(InvalidExport);}
+                files.insert(leaf,content);
+            }
+        }
+        Self::from_audited_export(files)
+    }
+
     pub(crate) fn installed(&self)->bool{self.assets.is_some()}
 
     pub fn not_installed() -> Self { Self { assets: None } }

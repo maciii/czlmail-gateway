@@ -55,6 +55,8 @@ pub struct DetachedHost<A>{
     gateway:ExistingGateway<A>,
     events:DetachedEventHub,
     peers:crate::trusted_transport::TrustedPeerPolicy,
+    #[cfg(feature="legacy-keyring")]
+    admin_accounts:Option<crate::protocol::admin_accounts::AdminAccounts>,
     maintenance:Option<Arc<DetachedMaintenance>>,
     workers:BTreeMap<String,Worker>,
     quiescing:bool,
@@ -81,11 +83,8 @@ impl<A:Authenticator> DetachedHost<A>{
         snapshot:DetachedSnapshot, public:&BTreeMap<String,String>, version:&str, auth:A, assets:Option<AdminWeb>,
     )->Result<Self,BootError>{
         let gateway=ExistingGateway::open_copy(snapshot,public,version,auth)?;
-        let peers=crate::trusted_transport::TrustedPeerPolicy::parse(
-            public.get("GATEWAY_TRUSTED_PROXIES").map(String::as_str).unwrap_or_default())
-            .map_err(|_|BootError::PublicConfig)?;
         let mut host=Self::from_gateway(gateway,assets);
-        host.peers=peers;
+        host.configure_public_peers(public)?;
         Ok(host)
     }
     /// Use the authenticated legacy fixture graph if the host needs it;
@@ -94,6 +93,8 @@ impl<A:Authenticator> DetachedHost<A>{
         if let Some(assets)=assets{gateway.mount_legacy_admin_assets(assets);}
         gateway.application().enable_stored_submission_history();
         Self{gateway,events:DetachedEventHub::default(),peers:Default::default(),maintenance:None,
+            #[cfg(feature="legacy-keyring")]
+            admin_accounts:None,
             workers:BTreeMap::new(),quiescing:false}
     }
 
@@ -107,6 +108,13 @@ impl<A:Authenticator> DetachedHost<A>{
         GatewayListener::bind(permit)
     }
 
+    pub(crate) fn configure_public_peers(&mut self,public:&BTreeMap<String,String>)->Result<(),BootError>{
+        self.peers=crate::trusted_transport::TrustedPeerPolicy::parse(
+            public.get("GATEWAY_TRUSTED_PROXIES").map(String::as_str).unwrap_or_default())
+            .map_err(|_|BootError::PublicConfig)?;
+        Ok(())
+    }
+
     pub fn mount_catalogue_retention(&mut self)->Result<(),BootError>{
         if self.quiescing||self.maintenance.is_some(){return Err(BootError::Application);}
         let tasks=self.gateway.own_detached_retention()?;
@@ -114,6 +122,15 @@ impl<A:Authenticator> DetachedHost<A>{
         self.maintenance=Some(tasks);
         Ok(())
     }
+    #[cfg(feature="legacy-keyring")]
+    pub(crate) fn bind_runtime_admin_accounts(&mut self,accounts:crate::protocol::admin_accounts::AdminAccounts)
+        ->Result<(),HostError>{
+        if self.quiescing||self.admin_accounts.is_some(){return Err(HostError::Draining);}
+        self.gateway.application().install_detached_admin_reads(accounts.clone());
+        self.admin_accounts=Some(accounts);
+        Ok(())
+    }
+
     pub fn install_admin_reads(&mut self,port:impl crate::protocol::AdminSessionPort+'static)->Result<(),HostError>{
         if self.quiescing{return Err(HostError::Draining);}
         self.gateway.application().install_detached_admin_reads(port);
@@ -215,6 +232,12 @@ impl<A:Authenticator> DetachedHost<A>{
         finish:impl FnOnce()->DateTime<Utc>,
     )->OwnedReply{
         if self.quiescing{return OwnedReply::Response(draining());}
+        #[cfg(feature="legacy-keyring")]
+        if let Some(accts)=&self.admin_accounts
+            && let Some(action)=crate::protocol::admin_accounts::operation(&req){
+            let parts=accts.route(action,&req,now.clone());
+            return OwnedReply::Response(crate::protocol::owned_response(parts));
+        }
         use crate::protocol::application::{DetachedRequestTarget as T,classify_detached_request};
         let result=match classify_detached_request(&req){
             T::Events if routes.event_streams=>{

@@ -22,6 +22,13 @@ mod http1_wire;
 pub mod server_transport;
 
 #[cfg(feature = "offline-protocol")]
+pub mod legacy_schema;
+#[cfg(feature = "legacy-keyring")]
+pub mod go_keyring;
+#[cfg(feature = "legacy-keyring")]
+pub mod runtime_boot;
+
+#[cfg(feature = "offline-protocol")]
 pub mod legacy_rotation;
 
 #[cfg(feature = "offline-protocol")]

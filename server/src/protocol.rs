@@ -2,6 +2,12 @@
 mod admin_reads;
 mod admin_directory;
 mod admin_tasks;
+#[cfg(feature = "legacy-keyring")]
+pub(crate) fn owned_response(r:http::Response<serde_json::Value>)->http::Response<Vec<u8>>{
+    blob_routes::to_wire(r)
+}
+#[cfg(feature="legacy-keyring")]
+pub(crate) mod admin_accounts;
 pub(crate) mod system_read;
 mod owned_dispatch;
 pub(crate) mod cached_mail;
