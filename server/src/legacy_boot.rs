@@ -171,11 +171,45 @@ impl<A: Authenticator> ExistingGateway<A> {
         self.application.route_in_detached_blob_rehearsal(req, blobs)
     }
 
+    pub fn route_detached_submission<D: crate::protocol::submission_set::AccountDelivery>(
+        &self, req: Request<Vec<u8>>, mount: &crate::protocol::DetachedSubmissionMount<D>,
+    ) -> Option<Response<Vec<u8>>> {
+        self.application.route_in_detached_submission_rehearsal(req,mount)
+    }
+
     /// Before calling, drop all runner/mount backends and requests still owned
     /// by the caller. Until a production scheduler exists this type has none.
     pub fn close(self) -> DetachedSnapshot {
         let Self { snapshot, application, admin_web: _ } = self;
         drop(application);
         snapshot
+    }
+}
+
+pub type DetachedLegacyGateway = ExistingGateway<
+    crate::protocol::BasicAuthenticator<crate::protocol::BasicLimiter<crate::protocol::ProcessClock>>>;
+
+impl DetachedLegacyGateway {
+    /// Use the real legacy app-password verifier and stored admin cookie
+    /// hashes on an already detached snapshot. Basic admission requires the
+    /// host to install a trusted peer; no forwarding header is trusted here.
+    /// No new credentials, last-seen or session-renewal writes occur.
+    pub fn open_authenticated_copy(
+        snapshot: DetachedSnapshot,
+        public: &BTreeMap<String, String>,
+        version: &str,
+    ) -> Result<Self, BootError> {
+        use crate::protocol::{BasicAuthenticator, BasicLimiter, ProcessClock,
+            session_auth::{LegacyAdminSessions,SystemSessionClock}};
+        let path = snapshot.path.join("gateway.sqlite");
+        let conn = rusqlite::Connection::open_with_flags(path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW)
+            .map_err(|_| BootError::Application)?;
+        let sessions = LegacyAdminSessions::from_owned_catalogue(conn, SystemSessionClock)
+            .map_err(|_| BootError::Application)?;
+        let auth = BasicAuthenticator::new(BasicLimiter::new(ProcessClock::default()));
+        let mut gateway = Self::open_copy(snapshot, public, version, auth)?;
+        gateway.application.install_detached_admin_reads(sessions);
+        Ok(gateway)
     }
 }

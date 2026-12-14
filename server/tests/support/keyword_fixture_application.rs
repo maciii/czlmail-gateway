@@ -226,6 +226,68 @@ impl<'a, 'owner> FixtureApplication<'a, 'owner> {
         self.views.route_detached_blobs(req, blob).unwrap()
     }
 
+    pub(super) fn detached_events(
+        &mut self, hub: &czlmail_gateway::protocol::events::DetachedEventHub,
+    ) -> (czlmail_gateway::protocol::events::Subscription, czlmail_gateway::protocol::events::ScopedEventEmitter) {
+        let app = self.views.application();
+        let subscription = app.event_subscription(&Request::get("/jmap/eventsource?types=Email&ping=1&closeafter=state")
+            .body(Vec::new()).unwrap(), hub).ok().unwrap();
+        let emitter = app.detached_emitter(ACCOUNT, &self.lease, hub).unwrap();
+        (subscription, emitter)
+    }
+
+    pub(super) fn exercise_legacy_cookie_resolution(&mut self, token: &str) {
+        use czlmail_gateway::protocol::session_auth::{LegacyAdminSessions, SessionClock};
+        struct FixtureClock;
+        impl SessionClock for FixtureClock {
+            fn now(&self) -> chrono::DateTime<chrono::Utc> {
+                chrono::DateTime::parse_from_rfc3339("2026-12-14T01:00:00Z").unwrap()
+                    .with_timezone(&chrono::Utc)
+            }
+        }
+        let conn = rusqlite::Connection::open_with_flags(&self.store.catalog,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW).unwrap();
+        self.views.application().install_detached_admin_reads(
+            LegacyAdminSessions::from_owned_catalogue(conn, FixtureClock).unwrap());
+        let request = |cookie: &str| Request::get("/api/admin/me")
+            .header(header::COOKIE, cookie).body(Vec::new()).unwrap();
+        let response = self.views.route(request(&format!("gw_session={token}"))).unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let me: Value = serde_json::from_slice(response.body()).unwrap();
+        assert_eq!(me["data"]["id"], OWNER);
+        let bad = self.views.route(request("gw_session=invalid")).unwrap();
+        assert_eq!(bad.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    pub(super) fn task_status(
+        &mut self, tasks: std::sync::Arc<czlmail_gateway::maintenance::DetachedMaintenance>,
+    ) -> Value {
+        self.views.application().mount_detached_maintenance(tasks);
+        let request = Request::get("/api/admin/system/tasks")
+            .header(header::COOKIE, format!("gw_session={}", "a".repeat(43)))
+            .body(Vec::new()).unwrap();
+        let response = self.views.route(request).unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        serde_json::from_slice::<Value>(response.body()).unwrap()["data"].clone()
+    }
+
+    pub(super) fn detached_submission<D: czlmail_gateway::protocol::submission_set::AccountDelivery>(
+        &self, writer:czlmail_gateway::protocol::submission_set::SubmissionWriter<D>,
+    ) -> czlmail_gateway::protocol::DetachedSubmissionMount<D> {
+        czlmail_gateway::protocol::DetachedSubmissionMount::new(OWNER.into(),ACCOUNT.into(),self.lease.clone(),writer)
+    }
+
+    pub(super) fn write_submission<D: czlmail_gateway::protocol::submission_set::AccountDelivery>(
+        &self,args:Value,mount:&czlmail_gateway::protocol::DetachedSubmissionMount<D>,
+    )->Value{
+        let envelope=json!({"using":[CORE,"urn:ietf:params:jmap:submission"],"createdIds":{},
+            "methodCalls":[["EmailSubmission/set",args,"submit"]]});
+        let req=Request::post("/jmap/api").body(serde_json::to_vec(&envelope).unwrap()).unwrap();
+        let response=self.views.route_detached_submission(req,mount).unwrap();
+        assert_eq!(response.status(),StatusCode::OK);
+        serde_json::from_slice(response.body()).unwrap()
+    }
+
     pub(super) fn close(self) {
         let _ = self.views.close();
     }

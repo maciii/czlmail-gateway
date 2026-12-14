@@ -25,6 +25,9 @@ pub trait AccountKeywordProvider {
     ) -> Result<(), Error>;
     fn fetch(&mut self, placement: &Placement) -> Result<ObservedKeywords, Error>;
     fn queue_reconciliation(&mut self, placement: &Placement);
+    /// A notification sink may throw away deliveries; it must never roll back
+    /// or retry the now-committed SQLite/provider change.
+    fn on_index_commit(&mut self, _states: &BTreeMap<&'static str, String>) {}
 }
 
 pub struct OwnedKeywordIndex<P> {
@@ -103,7 +106,10 @@ impl<P: AccountKeywordProvider> KeywordBackend for OwnedKeywordIndex<P> {
         match commit_acknowledged_keywords(
             &mut self.db, id, &target.mailbox, target.uid, epoch, &words, modseq,
         ).map_err(|_| Error::Storage)? {
-            ObservationCommit::Applied(_) => Ok(()),
+            ObservationCommit::Applied(states) => {
+                if let Some(states) = states.as_ref() { self.provider.on_index_commit(states); }
+                Ok(())
+            }
             ObservationCommit::Obsolete => Err(Error::Unavailable),
         }
     }
@@ -132,7 +138,10 @@ impl<P: AccountKeywordProvider> KeywordRecoveryBackend for OwnedKeywordIndex<P> 
             &mut self.db, id, &target.mailbox, target.uid, epoch, &words, observation.modseq,
         ).map_err(|_| Error::Storage)?;
         Ok(match result {
-            ObservationCommit::Applied(_) => RepairCommit::Current,
+            ObservationCommit::Applied(states) => {
+                if let Some(states) = states.as_ref() { self.provider.on_index_commit(states); }
+                RepairCommit::Current
+            }
             ObservationCommit::Obsolete => RepairCommit::Obsolete,
         })
     }

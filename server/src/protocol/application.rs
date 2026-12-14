@@ -46,6 +46,14 @@ impl<A: Authenticator> Application<A> {
         self.gateway.submission_reads = true;
     }
 
+    /// Read status from an explicitly owned detached scheduler. It stays
+    /// dormant until a host supplies a time and claims a task permit.
+    pub fn mount_detached_maintenance(
+        &mut self, tasks: std::sync::Arc<crate::maintenance::DetachedMaintenance>,
+    ) {
+        self.gateway.maintenance = Some(tasks);
+    }
+
     pub fn admit_runner(&mut self, id: &str, status: Status) -> Result<RunnerLease, Error> {
         self.gateway.admit_runner(id, status)
     }
@@ -61,6 +69,29 @@ impl<A: Authenticator> Application<A> {
             Err(error) => return Some(super::blob_routes::to_wire(error)),
         };
         Some(blobs.serve(&req, target, &user))
+    }
+
+    pub fn event_subscription(
+        &self, req: &Request<Vec<u8>>, hub: &super::events::DetachedEventHub,
+    ) -> Result<super::events::Subscription, Response<Vec<u8>>> {
+        use super::{blob_routes::to_wire, problem};
+        if req.method() != Method::GET || req.uri().path() != "/jmap/eventsource" {
+            return Err(to_wire(problem(StatusCode::NOT_FOUND,"about:blank",40400,
+                "not_found","Not found.")));
+        }
+        let (user, accounts) = self.gateway.event_scope(req).map_err(to_wire)?;
+        let options = super::events::options(req.uri().query()).map_err(to_wire)?;
+        hub.subscribe(user, accounts, options)
+            .map_err(|_| to_wire(super::catalog::internal()))
+    }
+
+    /// Bind post-commit events to an account actively owned by this runner.
+    /// No public request can mint a publisher or submit a state notification.
+    pub fn detached_emitter(
+        &self, account: &str, lease: &RunnerLease, hub: &super::events::DetachedEventHub,
+    ) -> Result<super::events::ScopedEventEmitter, super::events::EventsUnavailable> {
+        let user = self.gateway.event_owner(account, lease)?;
+        Ok(hub.emitter(user, account.into(), lease.clone()))
     }
 
     pub fn route(&self, req: Request<Vec<u8>>) -> Option<Response<Vec<u8>>> {
@@ -81,6 +112,13 @@ impl<A: Authenticator> Application<A> {
 
     pub fn route_in_detached_mailbox_rehearsal<B: super::mailbox_set::OwnedMailboxPort>(
         &self, req: Request<Vec<u8>>, mount: &super::mailbox_mount::DetachedMailboxMount<B>,
+    ) -> Option<Response<Vec<u8>>> {
+        self.route_inner(req, Some(mount))
+    }
+
+    /// Explicit synthetic sender mount; the ordinary route cannot send.
+    pub fn route_in_detached_submission_rehearsal<D: super::submission_set::AccountDelivery>(
+        &self, req: Request<Vec<u8>>, mount: &super::DetachedSubmissionMount<D>,
     ) -> Option<Response<Vec<u8>>> {
         self.route_inner(req, Some(mount))
     }

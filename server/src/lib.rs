@@ -15,3 +15,6 @@ pub mod admin_web;
 
 #[cfg(feature = "offline-protocol")]
 pub mod uploads;
+
+#[cfg(feature = "offline-protocol")]
+pub mod maintenance;

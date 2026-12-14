@@ -3,7 +3,7 @@ use crate::mailindex::Error;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use std::{
     collections::{BTreeMap, btree_map::Entry},
-    sync::Arc,
+    sync::{Arc, atomic::{AtomicBool, Ordering}},
 };
 
 #[derive(Clone)]
@@ -17,10 +17,14 @@ pub struct Status {
 #[derive(Clone)]
 pub struct RunnerLease {
     id: String,
-    token: Arc<()>,
+    token: Arc<AtomicBool>,
 }
+impl RunnerLease {
+    pub(super) fn live(&self) -> bool { self.token.load(Ordering::Acquire) }
+}
+
 struct Run {
-    token: Arc<()>,
+    token: Arc<AtomicBool>,
     status: Status,
     retiring: bool,
 }
@@ -35,7 +39,7 @@ impl Registry {
             return Err(Error::RunnerActive);
         }
         let status = checked(status)?;
-        let token = Arc::new(());
+        let token = Arc::new(AtomicBool::new(true));
         self.stopped.remove(id);
         self.running.insert(
             id.into(),
@@ -76,6 +80,7 @@ impl Registry {
             return false;
         }
         let last = run.remove();
+        last.token.store(false, Ordering::Release);
         if !last.retiring {
             self.stopped.insert(lease.id.clone(), last.status.state);
         }
@@ -85,6 +90,7 @@ impl Registry {
     pub fn retire(&mut self, id: &str) {
         if let Some(run) = self.running.get_mut(id) {
             run.retiring = true;
+            run.token.store(false, Ordering::Release);
         }
         self.stopped.remove(id);
     }
@@ -115,6 +121,14 @@ impl Registry {
         (stored, Availability::Stopped(reason))
     }
 }
+impl Drop for Registry {
+    fn drop(&mut self) {
+        for run in self.running.values() {
+            run.token.store(false, Ordering::Release);
+        }
+    }
+}
+
 fn checked(mut status: Status) -> Result<Status, Error> {
     status.since_utc = canonical(Some(&status.since_utc)).ok_or(Error::BadTimestamp)?;
     Ok(status)

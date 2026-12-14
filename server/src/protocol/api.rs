@@ -132,13 +132,18 @@ pub(super) fn dispatch<'a>(
         return super::catalog::internal();
     };
     let single_detached_request = body.len() <= 16 * 1024
-        && parsed.len() == 1
-        && using.iter().any(|value| value == MAIL);
+        && parsed.len() == 1;
     let state = &view.state;
     let mut done = Vec::new();
     for (method, args, id) in parsed {
         let result = (|| {
-            if matches!(method.as_str(), "Email/set" | "Mailbox/set") {
+            if matches!(method.as_str(), "Email/set" | "Mailbox/set" | "EmailSubmission/set") {
+                let capability = if method == "EmailSubmission/set" {
+                    super::submission_reads::CAPABILITY
+                } else { MAIL };
+                if !using.iter().any(|v| v == capability) {
+                    return Err(json!({"type":"unknownMethod"}));
+                }
                 let Some(mount) = keyword.filter(|mount| single_detached_request && mount.accepts(&method)) else {
                     return Err(json!({"type":"unknownMethod"}));
                 };

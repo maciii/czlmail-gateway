@@ -61,6 +61,7 @@ pub(super) fn route(
     db: &Connection,
     port: &dyn AdminSessionPort,
     req: &Request<Vec<u8>>,
+    tasks: Option<&crate::maintenance::DetachedMaintenance>,
 ) -> Option<Response<Value>> {
     let me = match (req.method(), req.uri().path()) {
         (&Method::GET, "/api/admin/setup") => {
@@ -70,6 +71,7 @@ pub(super) fn route(
             });
         }
         (&Method::GET, "/api/admin/settings") => None,
+        (&Method::GET, "/api/admin/system/tasks") if tasks.is_some() => None,
         (&Method::GET, "/api/admin/me") => Some(true),
         (&Method::GET, "/api/admin/app-passwords") => Some(false),
         _ => return None,
@@ -79,7 +81,10 @@ pub(super) fn route(
         AdminSession::StoreFailure => return Some(failed()),
         _ => return Some(rejected()),
     };
-    let Some(me) = me else { return Some(settings(db, &user)); };
+    let Some(me) = me else {
+        let tasks = tasks.filter(|_| req.uri().path() == "/api/admin/system/tasks");
+        return Some(settings(db, &user, tasks));
+    };
     let value = match read(db, &user, me) {
         Ok(Some(data)) => data,
         Ok(None) => return Some(rejected()),
@@ -94,7 +99,7 @@ pub(super) fn route(
     Some(result)
 }
 
-fn settings(db: &Connection, user: &str) -> Response<Value> {
+fn settings(db: &Connection, user: &str, tasks: Option<&crate::maintenance::DetachedMaintenance>) -> Response<Value> {
     let result: rusqlite::Result<Response<Value>> = (|| {
         let tx = db.unchecked_transaction()?;
         let role: Option<String> = tx.query_row(
@@ -102,6 +107,9 @@ fn settings(db: &Connection, user: &str) -> Response<Value> {
             [user], |row| row.get(0),
         ).optional()?;
         let response = match role.as_deref() {
+            Some("admin" | "owner") if tasks.is_some() =>
+                envelope(StatusCode::OK, 200, "success", tasks.unwrap().status()
+                    .map_err(|_| rusqlite::Error::InvalidQuery)?),
             Some("admin" | "owner") =>
                 envelope(StatusCode::OK, 200, "success", super::admin_settings::settings(&tx)?),
             Some(_) => envelope(StatusCode::FORBIDDEN, 40301, "forbidden", json!({})),

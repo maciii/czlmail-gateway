@@ -15,7 +15,11 @@ pub use app_password::{AppPasswordError, AppPasswords, VerifiedApp};
 pub use hash_budget::{HashBudget, MAX_HASH_SLOTS};
 mod catalog;
 pub mod blob_routes;
+pub mod events;
 mod registry;
+pub(crate) fn legacy_time(raw: &str) -> Option<String> {
+    registry::canonical(Some(raw))
+}
 pub use catalog::{Authenticator, Identity, MethodContext, ReadGateway};
 pub use registry::{RunnerLease, Status};
 mod email_query;
@@ -35,8 +39,12 @@ mod plain_body;
 pub use plain_body::PlainSections;
 mod references;
 mod session;
+pub mod session_auth;
 mod thread;
 mod submission_reads;
+pub mod submission_set;
+mod submission_mount;
+pub use submission_mount::DetachedSubmissionMount;
 
 use crate::mailindex::{Error, Index};
 use http::{Method, Request, Response, StatusCode, header};

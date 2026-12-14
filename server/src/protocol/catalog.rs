@@ -50,6 +50,7 @@ pub struct ReadGateway<A> {
     pub(super) submission_reads: bool,
     auth: A,
     admin: Option<Box<dyn super::AdminSessionPort>>,
+    pub(super) maintenance: Option<std::sync::Arc<crate::maintenance::DetachedMaintenance>>,
     hash_budget: HashBudget,
     registry: RefCell<Registry>,
 }
@@ -150,6 +151,7 @@ impl<A: Authenticator> ReadGateway<A> {
             db,
             auth,
             admin: None,
+            maintenance: None,
             hash_budget,
             registry: RefCell::default(),
         })
@@ -411,6 +413,26 @@ impl<A: Authenticator> ReadGateway<A> {
         Ok(user)
     }
 
+    pub(super) fn event_scope(&self, req: &Request<Vec<u8>>)
+        -> Result<(String, std::collections::BTreeSet<String>),Response<Value>> {
+        let (user, _) = self.verified_user(req)?;
+        let (view, _) = self.load(&user).map_err(|_| internal())?;
+        Ok((user, view.accounts.into_keys().collect()))
+    }
+
+    pub(super) fn event_owner(&self, account: &str, lease: &RunnerLease)
+        -> Result<String, super::events::EventsUnavailable> {
+        use super::events::EventsUnavailable;
+        if !self.registry.try_borrow().is_ok_and(|r| r.owns_active(account, lease)) {
+            return Err(EventsUnavailable);
+        }
+        self.db.query_row(
+            "SELECT u.public_id FROM upstreams a JOIN users u ON u.id=a.user_id
+             WHERE a.public_id=? AND a.paused=0 AND u.disabled=0",
+            [account], |r| r.get(0),
+        ).map_err(|_| EventsUnavailable)
+    }
+
     fn route_inner(
         &self,
         req: Request<Vec<u8>>,
@@ -418,7 +440,7 @@ impl<A: Authenticator> ReadGateway<A> {
         mut port: impl FnMut(MethodContext<'_>),
     ) -> Option<Response<Value>> {
         if let Some(port) = self.admin.as_deref() {
-            if let Some(response) = super::admin_reads::route(&self.db, port, &req) {
+            if let Some(response) = super::admin_reads::route(&self.db, port, &req, self.maintenance.as_deref()) {
                 return Some(response);
             }
         }

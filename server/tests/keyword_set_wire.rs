@@ -11,6 +11,7 @@ use czlmail_gateway::protocol::keyword_writer::{KeywordBackend, KeywordWriter, L
 use czlmail_gateway::protocol::keyword_index::{AccountKeywordProvider, OwnedKeywordIndex};
 use czlmail_gateway::protocol::{mailbox_index::{MailboxProvider, SqliteMailboxPort}, mailbox_set::MailboxFailure};
 use czlmail_gateway::{protocol::blob_routes::{DetachedBlobs, UploadIdentitySource},uploads::{OwnedUploads, UploadError, go_id}};
+use czlmail_gateway::protocol::events::{DetachedEventHub, ScopedEventEmitter};
 use http::{Request, StatusCode};
 use keyword_fixture_application::FixtureApplication;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -327,6 +328,7 @@ struct DetachedProvider<'a> {
     startup_state: Option<String>,
     observation: ObservedKeywords,
     wrong_epoch_first: bool,
+    emitter: ScopedEventEmitter,
 }
 
 impl AccountKeywordProvider for DetachedProvider<'_> {
@@ -368,6 +370,9 @@ impl AccountKeywordProvider for DetachedProvider<'_> {
             keywords: self.observation.keywords.clone(),
             modseq: self.observation.modseq,
         })
+    }
+    fn on_index_commit(&mut self, states: &std::collections::BTreeMap<&'static str, String>) {
+        self.emitter.committed(states).unwrap();
     }
     fn queue_reconciliation(&mut self, target: &Placement) {
         assert_eq!(*target, self.observation.placement);
@@ -545,7 +550,11 @@ fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
     assert!(observed.insert("repair"));
 
     let counters = RepairCounters { scheduled: Cell::new(0), stores: RefCell::new(Vec::new()) };
+    let hub = DetachedEventHub::default();
+    let (events, emitter) = app.detached_events(&hub);
+    assert_eq!(events.heartbeat_interval().unwrap(), 1);
     let provider = DetachedProvider {
+        emitter,
         counters: &counters,
         // Test-only observation from the matching synthetic Go copy.
         startup_state: Some(resumed["states"]["Email"].as_str().unwrap().into()),
@@ -576,7 +585,16 @@ fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
     assert_eq!(fixture.snapshot(), resumed);
     assert_eq!(app.real_dispatch_keyword(args.clone(), &mount, true),
         err("serverFail"));
+    assert!(events.state_frame().unwrap().is_none());
     assert_eq!(app.real_dispatch_repair(&mount), Ok(true));
+    let frame = events.state_frame().unwrap().unwrap();
+    let raw = frame.strip_prefix("event: state
+data: ").unwrap().trim_end();
+    let update: Value = serde_json::from_str(raw).unwrap();
+    assert_eq!(update["@type"], "StateChange");
+    assert_eq!(update["changed"][ACCOUNT]["Email"], fixture.snapshot()["states"]["Email"]);
+    assert!(update["changed"][ACCOUNT]["Mailbox"].is_null());
+    assert!(events.finished());
     assert_eq!(app.real_dispatch_repair(&mount), Ok(false));
 
     let noop = json!({"accountId":ACCOUNT,"update":{"e1":{"keywords/repair":true}}});
@@ -711,6 +729,79 @@ fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
         let absent = app.detached_blob(Request::get(format!("/jmap/download/{ACCOUNT}/q-other/note.txt"))
             .body(Vec::new()).unwrap(), &blob);
         assert_eq!(absent.status(), StatusCode::NOT_FOUND);
+    }
+    {
+        use sha2::{Digest,Sha256};
+        let token = "a".repeat(43); // fixed, synthetic cookie, not a real session
+        let digest: String = Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+        let db = Connection::open_with_flags(&fixture.catalog,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW).unwrap();
+        db.execute(
+            "INSERT INTO admin_sessions(token_hash,user_id,last_seen_at,expires_at)
+             SELECT ?,id,'2026-12-14 00:00:00+00:00','2026-12-15 00:00:00+00:00'
+             FROM users WHERE public_id='demo'", [digest],
+        ).unwrap();
+        drop(db);
+        app.exercise_legacy_cookie_resolution(&token);
+    }
+    {
+        use std::sync::Arc;
+        use czlmail_gateway::maintenance::{DetachedMaintenance,Task};
+        let db = Connection::open_with_flags(&fixture.catalog,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW).unwrap();
+        db.execute("INSERT INTO admin_sessions(token_hash,user_id,last_seen_at,expires_at)
+            SELECT 'synthetic-expired-hash',id,'2026-11-14 00:00:00+00:00','2026-12-10 00:00:00+00:00'
+            FROM users WHERE public_id='demo'", []).unwrap();
+        let tasks = Arc::new(DetachedMaintenance::from_owned_catalogue(db));
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-14T01:00:00Z").unwrap().with_timezone(&chrono::Utc);
+        let run = tasks.run(Task::AdminSessions, false, now.clone(), || now.clone()).unwrap().unwrap();
+        assert_eq!(run["ok"], true);
+        assert_eq!(run["result"], "deleted 1");
+        assert!(tasks.run(Task::AdminSessions, false, now.clone(), || now.clone()).unwrap().is_none());
+        assert!(tasks.stop().unwrap());
+        assert_eq!(app.task_status(tasks.clone())[0]["lastRun"], run);
+    }
+    {
+        use czlmail_gateway::protocol::submission_set::{Acceptance,AccountDelivery,DeliveryFailure,Draft,Envelope,SubmissionWriter};
+        struct FakeDelivered { calls: std::rc::Rc<Cell<u32>> }
+        impl AccountDelivery for FakeDelivered {
+            fn load_draft(&mut self,id:&str)->Result<Draft,DeliveryFailure>{
+                if id!="e1" {return Err(DeliveryFailure::MissingDraft);}
+                Ok(Draft{email:"e1".into(),thread:"t1".into(),message_id:"<synthetic@example.invalid>".into(),
+                    bytes:b"test only".to_vec(),from:vec!["demo@example.invalid".into()],sender:Vec::new(),
+                    recipients:vec!["receiver@example.invalid".into()]})
+            }
+            fn uses_header_recipients(&self)->bool {false}
+            fn allocate_submission_id(&mut self)->Result<String,DeliveryFailure>{Ok("sabcdefghijklmnopqrst".into())}
+            fn deliver(&mut self,_:&Draft,env:&Envelope)->Result<Acceptance,DeliveryFailure>{
+                assert_eq!(env.from,"demo@example.invalid");
+                assert_eq!(env.recipients,["receiver@example.invalid"]);
+                self.calls.set(self.calls.get()+1);
+                Ok(Acceptance{sent_email:None,sent_thread:None,delivered_message_id:None})
+            }
+            fn now(&self)->chrono::DateTime<chrono::Utc>{
+                chrono::DateTime::parse_from_rfc3339("2026-12-14T01:00:00Z").unwrap().with_timezone(&chrono::Utc)
+            }
+        }
+        let db=Connection::open_with_flags(&fixture.catalog,
+            OpenFlags::SQLITE_OPEN_READ_WRITE|OpenFlags::SQLITE_OPEN_NOFOLLOW).unwrap();
+        let calls=std::rc::Rc::new(Cell::new(0));
+        let writer=SubmissionWriter::new(ACCOUNT.into(),db,FakeDelivered{calls:calls.clone()});
+        let mount=app.detached_submission(writer);
+        let arg=json!({"accountId":ACCOUNT,"create":{"first":{"identityId":"synthetic-identity","emailId":"e1"}}});
+        let sent=app.write_submission(arg.clone(),&mount);
+        assert_eq!(sent["methodResponses"][0][0],"EmailSubmission/set");
+        let result=&sent["methodResponses"][0][1];
+        let id=result["created"]["first"]["id"].as_str().unwrap();
+        assert_eq!(result["created"]["first"]["undoStatus"],"final");
+        assert_eq!(sent["createdIds"]["first"],id);
+        let retry=app.write_submission(arg,&mount);
+        assert_eq!(retry["methodResponses"][0][1]["created"]["first"]["id"],id);
+        assert_eq!(calls.get(),1);
+        let out=app.read_submission("EmailSubmission/get", json!({"accountId":ACCOUNT,"ids":[id]}));
+        assert_eq!(out[1]["list"][0]["id"],id);
+        let canceled=app.write_submission(json!({"accountId":ACCOUNT,"update":{id:{"undoStatus":"canceled"}}}),&mount);
+        assert_eq!(canceled["methodResponses"][0][1]["notUpdated"][id]["type"],"cannotUnsend");
     }
     app.retire();
     assert_eq!(app.real_dispatch_keyword(again, &mount, true), err("unknownMethod"));
