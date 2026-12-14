@@ -1,16 +1,38 @@
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
+use std::sync::{Mutex, PoisonError};
 
-/// Returns a UUIDv7: a millisecond timestamp followed by random bits, so ids sort by
-/// creation time while staying impossible to guess or enumerate.
+/// Millisecond and 12-bit sequence of the last id handed out.
+static LAST: Mutex<(u64, u16)> = Mutex::new((0, 0));
+
+/// Returns a UUIDv7: a millisecond timestamp, a sequence and random bits, so ids sort by
+/// creation time while staying impossible to guess or enumerate. Ids made in the same
+/// millisecond keep their order: lists page on `public_id`, and rows written together
+/// (an action and its audit entry) must not swap places between two reads.
 pub fn new_public_id() -> String {
     let mut b = [0u8; 16];
-    // A failing OS random source leaves zeros; the timestamp still orders the id.
+    // A failing OS random source leaves zeros; timestamp and sequence still order the id.
     let _ = getrandom::fill(&mut b);
-    let ms = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(0);
+    let now = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(0);
+    let (ms, seq) = {
+        let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+        let (ms, seq) = if now > last.0 {
+            // Start in the lower half so a burst has room before the sequence wraps.
+            (now, u16::from_be_bytes([b[6], b[7]]) & 0x07ff)
+        } else if last.1 < 0x0fff {
+            (last.0, last.1 + 1)
+        } else {
+            // Sequence exhausted, or the clock stepped back: borrow the next millisecond.
+            (last.0 + 1, 0)
+        };
+        *last = (ms, seq);
+        (ms, seq)
+    };
     b[..6].copy_from_slice(&ms.to_be_bytes()[2..]);
-    b[6] = 0x70 | (b[6] & 0x0f);
+    let [hi, lo] = seq.to_be_bytes();
+    b[6] = 0x70 | hi;
+    b[7] = lo;
     b[8] = 0x80 | (b[8] & 0x3f);
     let h = hex::encode(b);
     format!(
@@ -47,6 +69,12 @@ mod tests {
         assert!(matches!(&a[19..20], "8" | "9" | "a" | "b"), "{a}");
         std::thread::sleep(std::time::Duration::from_millis(2));
         assert!(new_public_id() > a);
+    }
+
+    #[test]
+    fn public_ids_from_one_millisecond_keep_their_order() {
+        let ids: Vec<String> = (0..20_000).map(|_| new_public_id()).collect();
+        assert!(ids.windows(2).all(|w| w[0] < w[1]));
     }
 
     #[test]
