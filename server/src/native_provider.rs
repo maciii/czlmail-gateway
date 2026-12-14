@@ -236,6 +236,22 @@ impl NativeAccount{
         self.remember(result)
     }
 
+
+    pub(super) fn sent_probe(&mut self,folder:&str)->Result<SelectPoint,ProviderError>{
+        if self.is_gmail(){return Err(ProviderError::Unsupported);}
+        self.read_session()?.examine(folder)
+    }
+    pub(super) fn find_server_sent(&mut self,folder:&str,epoch:u32,mid:&str,minimum:u32,exclude:Option<u32>)
+        ->Result<Option<(u32,imap_wire::Observed,imap_wire::RemoteMessage)>,ProviderError>{
+        if self.is_gmail(){return Err(ProviderError::Unsupported);}
+        let s=self.read_session()?;
+        if s.examine(folder)?.uid_validity!=epoch{return Err(ProviderError::Protocol);}
+        let Some(uid)=s.unique_header_uid(mid,minimum,exclude)?else{return Ok(None);};
+        let flags=s.observe_uid(uid)?;
+        let raw=s.fetch_record(uid)?;
+        Ok(Some((uid,flags,raw)))
+    }
+
     pub(super) fn gateway_files_sent(&self)->bool{self.gateway_files_sent}
     pub(super) fn is_gmail(&self)->bool{self.gmail}
     pub(super) fn gmail_label_one(&mut self,folder:&str,epoch:u32,uid:u32)->Result<gmail_index::Seen,ProviderError>{

@@ -702,7 +702,7 @@ pub(super) fn sent_draft(
     let tx=dbx.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
     let labels=graph(&tx)?;
     let (thread,mut states)=super::native_append::replace_known(&tx,&from.email,&from.key,&from.box_info.id,from.uid,
-        from.box_info.epoch,&home.id,uid,home.epoch,&seen.words,raw,seen.modseq,now).map_err(db)?;
+        from.box_info.epoch,&home.id,uid,home.epoch,true,&seen.words,raw,seen.modseq,now).map_err(db)?;
     let placed=Placed{id:from.email.clone(),uid,key:seen.key.clone(),modseq:seen.modseq};
     let mut changes=Vec::new();
     set_virtual(&tx,&placed,&labels,&seen,&mut changes)?;

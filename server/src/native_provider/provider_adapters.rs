@@ -17,7 +17,7 @@ use super::provider_journal::{Attempt,Kind};
 
 struct Owner{
     account:String,index:Connection,provider:NativeAccount,events:ScopedEventEmitter,
-    journal:super::Journal,keyword_attempt:Option<Attempt>,submission_attempt:Option<Attempt>,
+    journal:super::Journal,keyword_attempt:Option<Attempt>,submission_attempt:Option<Attempt>,sent_probes:BTreeMap<String,SentProbe>,
 }
 impl Owner{
     fn unblocked(&self)->Result<(),ProviderError>{
@@ -51,7 +51,7 @@ impl NativePorts{
     pub(crate) fn new(account:String,index:Connection,provider:NativeAccount,events:ScopedEventEmitter,
         journal:super::Journal
     )->Self{
-        Self(Arc::new(Mutex::new(Owner{account,index,provider,events,journal,keyword_attempt:None,submission_attempt:None})),Arc::new(std::sync::atomic::AtomicBool::new(false)))
+        Self(Arc::new(Mutex::new(Owner{account,index,provider,events,journal,keyword_attempt:None,submission_attempt:None,sent_probes:BTreeMap::new()})),Arc::new(std::sync::atomic::AtomicBool::new(false)))
     }
     fn owner(&self)->Result<MutexGuard<'_,Owner>,ProviderError>{
         let mut owner=self.0.try_lock().map_err(|e|match e{
@@ -83,6 +83,7 @@ impl NativePorts{
         ->Result<super::ReconcileReport,ProviderError>{
         let mut owner=self.owner()?;
         owner.unblocked()?;
+        if !owner.provider.is_gmail(){take_late_sent(&mut owner,when)?;}
         let Owner{index,provider,events,..}=&mut *owner;
         let report=super::native_reconcile::apply(index,provider,when)?;
         if !report.states.is_empty(){let _=events.committed(&report.states);}
@@ -395,12 +396,7 @@ fn sent_patch(owner:&Owner,id:&str,patch:&serde_json::Map<String,serde_json::Val
         return Err(DeliveryFailure::Refused);
     }
     let move_to=boxes.into_iter().next().filter(|target|target!=&source.mailbox);
-    if let Some(target)=&move_to{
-        let folder=super::native_mailboxes::get(&owner.index,target).map_err(delivery_error)?;
-        // Do not create a duplicate when the server is responsible for Sent.
-        // The old Microsoft's/server/auto copy adoption remains separate.
-        if folder.role=="sent"&&!owner.provider.gateway_files_sent(){return Err(DeliveryFailure::Unavailable);}
-    }
+
     Ok(SentPatch{
         move_to,delta:Delta{add:after.difference(&original).cloned().collect(),
             remove:original.difference(&after).cloned().collect()},
@@ -512,6 +508,177 @@ fn gmail_sent_action(owner:&mut Owner,id:&str,action:&crate::protocol::submissio
 }
 
 
+
+struct SentProbe{
+    box_id:String,name:String,epoch:u32,minimum:u32,source:super::native_mutate_index::Placement,
+    draft_hash:[u8;32],message_id:String,sent_at:DateTime<Utc>,until:std::time::Instant,
+}
+fn fingerprint(bytes:&[u8])->[u8;32]{
+    use sha2::{Digest,Sha256};
+    Sha256::digest(bytes).into()
+}
+fn prepare_server_sent(owner:&mut Owner,draft:&Draft,mid:&str,sent_at:DateTime<Utc>)->Result<Option<SentProbe>,ProviderError>{
+    if owner.provider.gateway_files_sent()||mid.is_empty(){return Ok(None);}
+    let source=super::native_mutate_index::locate(&owner.index,&draft.email).map_err(|_|ProviderError::Protocol)?
+        .ok_or(ProviderError::Account)?;
+    let (box_id,name,epoch)={
+        let mut q=owner.index.prepare("SELECT id,name,uid_validity FROM mailboxes
+            WHERE role='sent' AND no_select=0 AND virtual=0 AND hidden=0 AND uid_validity>0 LIMIT 2")
+            .map_err(|_|ProviderError::Protocol)?;
+        let mut rows=q.query([]).map_err(|_|ProviderError::Protocol)?;
+        let Some(r)=rows.next().map_err(|_|ProviderError::Protocol)?else{return Ok(None);};
+        let values:(String,String,u32)=(r.get(0).map_err(|_|ProviderError::Protocol)?,
+            r.get(1).map_err(|_|ProviderError::Protocol)?,r.get(2).map_err(|_|ProviderError::Protocol)?);
+        if rows.next().map_err(|_|ProviderError::Protocol)?.is_some(){return Err(ProviderError::Unsupported);}
+        values
+    };
+    if box_id==source.mailbox{return Ok(None);}
+    let before=owner.provider.sent_probe(&name)?;
+    if before.uid_validity!=epoch||before.uid_next==0{return Err(ProviderError::Unsupported);}
+    Ok(Some(SentProbe{box_id,name,epoch,minimum:before.uid_next,source,draft_hash:fingerprint(&draft.bytes),
+        message_id:mid.to_string(),sent_at,until:std::time::Instant::now()+std::time::Duration::from_secs(180)}))
+}
+fn adopt_server_sent(owner:&mut Owner,id:&str,target:&str)->Result<(),DeliveryFailure>{
+    use std::time::{Duration,Instant};
+    let probe=owner.sent_probes.remove(id).ok_or(DeliveryFailure::Unavailable)?;
+    if probe.box_id!=target||probe.until<=Instant::now(){return Err(DeliveryFailure::Unavailable);}
+    let current=super::native_mutate_index::locate(&owner.index,id).map_err(|_|DeliveryFailure::Internal)?
+        .ok_or(DeliveryFailure::MissingDraft)?;
+    if current.mailbox!=probe.source.mailbox||current.epoch!=probe.source.epoch||current.uid!=probe.source.uid{
+        return Err(DeliveryFailure::Unavailable);
+    }
+    let deadline=Instant::now()+Duration::from_secs(15);
+    let (uid,observed,mut raw)=loop{
+        let read=owner.provider.find_server_sent(&probe.name,probe.epoch,&probe.message_id,probe.minimum,None)
+            .map_err(|_|DeliveryFailure::Unavailable)?;
+        if let Some(read)=read{break read;}
+        let left=deadline.saturating_duration_since(Instant::now());
+        if left.is_zero(){return append_gateway_fallback(owner,&probe,&current);}
+        std::thread::sleep(left.min(Duration::from_millis(500)));
+    };
+    let facts=append::facts(&raw.raw).map_err(|_|DeliveryFailure::Unavailable)?;
+    if facts.message_id!=probe.message_id||observed.flags.contains("$draft"){
+        return Err(DeliveryFailure::Unavailable);
+    }
+    let clash:bool=owner.index.query_row("SELECT EXISTS(SELECT 1 FROM memberships WHERE mailbox_id=? AND uid=? AND email_id<>?)
+        OR EXISTS(SELECT 1 FROM emails WHERE upstream_id<>'' AND upstream_id=? AND id<>?)",
+        params![target,uid,id,raw.upstream_id,id],|r|r.get(0)).map_err(|_|DeliveryFailure::Internal)?;
+    if clash{return Err(DeliveryFailure::Unavailable);}
+    let old_key:String=owner.index.query_row("SELECT coalesce(upstream_id,'') FROM emails WHERE id=?",[id],
+        |r|r.get(0)).map_err(|_|DeliveryFailure::MissingDraft)?;
+    let again=owner.provider.fetch_known(&current.name,current.epoch,current.uid).map_err(|_|DeliveryFailure::Unavailable)?;
+    if fingerprint(&again)!=probe.draft_hash{return Err(DeliveryFailure::Unavailable);}
+    let attempt=owner.begin(Kind::Move).map_err(delivery_error)?;
+    if let Err(error)=owner.provider.remove_uid(&current.name,current.epoch,current.uid){
+        return Err(delivery_error(owner.failed(attempt,error,false)));
+    }
+    // Old Go keeps its thread identity when the server gives no thread key.
+    if raw.upstream_thread.is_empty(){
+        match owner.index.query_row("SELECT coalesce(upstream_thread_id,'') FROM emails WHERE id=?",[id],|r|r.get(0)){
+            Ok(thread)=>raw.upstream_thread=thread,
+            Err(_)=>return Err(delivery_error(owner.failed(attempt,ProviderError::Uncertain,true))),
+        }
+    }
+    let now=clock();
+    let result=(||{
+        let tx=owner.index.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|_|ProviderError::Uncertain)?;
+        let (_,states)=append::replace_known(&tx,id,&old_key,&current.mailbox,current.uid,current.epoch,
+            target,uid,probe.epoch,false,&observed.flags,raw,observed.modseq,now).map_err(|_|ProviderError::Uncertain)?;
+        tx.commit().map_err(|_|ProviderError::Uncertain)?;
+        Ok(states)
+    })();
+    match result{
+        Ok(states)=>{let _=owner.events.committed(&states);owner.finish(attempt).map_err(delivery_error)}
+        Err(error)=>Err(delivery_error(owner.failed(attempt,error,true))),
+    }
+}
+
+
+
+fn append_gateway_fallback(owner:&mut Owner,probe:&SentProbe,current:&super::native_mutate_index::Placement)
+    ->Result<(),DeliveryFailure>{
+    use super::provider_journal::LateSent;
+    let active=owner.provider.sent_probe(&probe.name).map_err(delivery_error)?;
+    if active.uid_validity!=probe.epoch||active.uid_next<probe.minimum{return Err(DeliveryFailure::Unavailable);}
+    let draft=owner.provider.fetch_known(&current.name,current.epoch,current.uid).map_err(delivery_error)?;
+    if fingerprint(&draft)!=probe.draft_hash{return Err(DeliveryFailure::Unavailable);}
+    let body=append::smtp_outgoing_at(&draft,probe.sent_at,Some(&probe.message_id)).map_err(|_|DeliveryFailure::Internal)?;
+    let actual=body.body.as_deref().unwrap_or(&draft);
+    let before=owner.index.query_row(
+        "SELECT coalesce(upstream_id,'') FROM emails WHERE id=?",[&current.email],|r|r.get::<_,String>(0))
+        .map_err(|_|DeliveryFailure::MissingDraft)?;
+    let now=clock();
+    let when=now.format("%d-%b-%Y %H:%M:%S %z").to_string();
+    let intent=owner.begin(Kind::Move).map_err(delivery_error)?;
+    let receipt=match owner.provider.append(&probe.name,actual,&BTreeSet::from(["$seen".into()]),&when){
+        Ok(receipt)=>receipt,Err(error)=>return Err(delivery_error(owner.failed(intent,error,false))),
+    };
+    let result=(||->Result<_,ProviderError>{
+        let AppendAck::IndexedUid{uid_validity,uid}=receipt else{return Err(ProviderError::Uncertain);};
+        if uid_validity!=probe.epoch||uid<active.uid_next{return Err(ProviderError::Uncertain);}
+        let raw=owner.provider.fetch_initial(&probe.name,probe.epoch,uid)?;
+        let bytes=fingerprint(&raw.raw);
+        let facts=append::facts(&raw.raw).map_err(|_|ProviderError::Uncertain)?;
+        if facts.message_id!=probe.message_id{return Err(ProviderError::Uncertain);}
+        let flags=owner.provider.observe_one(&probe.name,probe.epoch,uid)?;
+        if flags.flags.contains("$draft"){return Err(ProviderError::Uncertain);}
+        owner.journal.retain_late(&LateSent{email:current.email.clone(),folder:probe.box_id.clone(),epoch:probe.epoch,
+            own:uid,first:probe.minimum,mid:probe.message_id.clone(),hash:bytes,expires:now.timestamp()+3600})?;
+        owner.provider.remove_uid(&current.name,current.epoch,current.uid)?;
+        let tx=owner.index.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|_|ProviderError::Uncertain)?;
+        let (_,states)=append::replace_known(&tx,&current.email,&before,&current.mailbox,current.uid,current.epoch,
+            &probe.box_id,uid,probe.epoch,false,&flags.flags,raw,flags.modseq,now).map_err(|_|ProviderError::Uncertain)?;
+        tx.commit().map_err(|_|ProviderError::Uncertain)?;
+        Ok(states)
+    })();
+    match result{
+        Ok(states)=>{let _=owner.events.committed(&states);owner.finish(intent).map_err(delivery_error)}
+        Err(e)=>Err(delivery_error(owner.failed(intent,e,true))),
+    }
+}
+fn take_late_sent(owner:&mut Owner,now:DateTime<Utc>)->Result<(),ProviderError>{
+    for saved in owner.journal.pending_late(now.timestamp())?{
+        let row=match super::native_mailboxes::get(&owner.index,&saved.folder){Ok(row)=>row,
+            Err(ProviderError::Account)=>{owner.journal.forget_late(&saved)?;continue;},Err(error)=>return Err(error)};
+        if row.epoch!=saved.epoch||row.role!="sent"{continue;}
+        let Some(current)=super::native_mutate_index::locate(&owner.index,&saved.email)
+            .map_err(|_|ProviderError::Protocol)?else{owner.journal.forget_late(&saved)?;continue;};
+        if current.mailbox!=saved.folder||current.epoch!=saved.epoch||current.uid!=saved.own{
+            owner.journal.forget_late(&saved)?;continue;
+        }
+        let Some((winner,flags,raw))=owner.provider.find_server_sent(&row.name,saved.epoch,&saved.mid,saved.first,Some(saved.own))?
+            else{continue;};
+        let facts=append::facts(&raw.raw).map_err(|_|ProviderError::Unsupported)?;
+        if facts.message_id!=saved.mid||flags.flags.contains("$draft"){continue;}
+        let old_key:String=owner.index.query_row("SELECT coalesce(upstream_id,'') FROM emails WHERE id=?",[&saved.email],|r|r.get(0))
+            .map_err(|_|ProviderError::Account)?;
+        let conflict:bool=owner.index.query_row(
+            "SELECT EXISTS(SELECT 1 FROM memberships WHERE mailbox_id=? AND uid=? AND email_id<>?)
+            OR EXISTS(SELECT 1 FROM emails WHERE upstream_id<>'' AND upstream_id=? AND id<>?)",
+            params![saved.folder,winner,saved.email,raw.upstream_id,saved.email],|r|r.get(0)).map_err(|_|ProviderError::Protocol)?;
+        if conflict{continue;}
+        let own=owner.provider.fetch_known(&row.name,row.epoch,saved.own)?;
+        if fingerprint(&own)!=saved.hash{continue;}
+        let intent=owner.begin(Kind::Move)?;
+        if let Err(e)=owner.provider.remove_uid(&row.name,row.epoch,saved.own){return Err(owner.failed(intent,e,false));}
+        let result=(||->Result<_,ProviderError>{
+            let tx=owner.index.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|_|ProviderError::Uncertain)?;
+            let (_,states)=append::replace_known(&tx,&saved.email,&old_key,&saved.folder,saved.own,saved.epoch,
+                &saved.folder,winner,saved.epoch,false,&flags.flags,raw,flags.modseq,now).map_err(|_|ProviderError::Uncertain)?;
+            tx.commit().map_err(|_|ProviderError::Uncertain)?;
+            owner.journal.forget_late(&saved)?;
+            Ok(states)
+        })();
+        match result{
+            Ok(states)=>{let _=owner.events.committed(&states);owner.finish(intent)?;}
+            Err(e)=>return Err(owner.failed(intent,e,true)),
+        }
+    }
+    Ok(())
+}
+
+
 impl AccountDelivery for NativePorts{
     fn load_draft(&mut self,id:&str)->Result<Draft,DeliveryFailure>{
         let mut owner=self.owner().map_err(delivery_error)?;
@@ -555,6 +722,11 @@ impl AccountDelivery for NativePorts{
                 }else{None}
             }else{None}
         }else{None};
+        let sent_at=clock();
+        let ordinary=if is_gmail{None}else{
+            Some(append::smtp_outgoing(&draft.bytes,sent_at).map_err(|_|DeliveryFailure::Internal)?)
+        };
+        let probe=ordinary.as_ref().and_then(|out|prepare_server_sent(&mut owner,draft,&out.header_id,sent_at).ok().flatten());
         let attempt=owner.begin(Kind::Submit).map_err(delivery_error)?;
         let fallback=Acceptance{sent_email:None,sent_thread:None,delivered_message_id:Some(draft.message_id.clone())};
         let acceptance=if is_gmail{
@@ -572,10 +744,15 @@ impl AccountDelivery for NativePorts{
                 }
             }
         }else{
-            if let Err(error)=owner.provider.send(&envelope.from,&envelope.recipients,&draft.bytes){
+            let Some(out)=ordinary else{return Err(delivery_error(owner.failed(attempt,ProviderError::Protocol,false)));};
+            if let Err(error)=owner.provider.send(&envelope.from,&envelope.recipients,out.body.as_deref().unwrap_or(&draft.bytes)){
                 return Err(delivery_error(owner.failed(attempt,error,false)));
             }
-            fallback
+            owner.sent_probes.retain(|_,entry|entry.until>std::time::Instant::now());
+            if let Some(probe)=probe{
+                if owner.sent_probes.len()<500{owner.sent_probes.insert(draft.email.clone(),probe);}
+            }
+            Acceptance{delivered_message_id:Some(out.header_id),..fallback}
         };
         owner.submission_attempt=Some(attempt);
         Ok(acceptance)
@@ -601,7 +778,15 @@ impl AccountDelivery for NativePorts{
             SentAction::Patch(args)=>{
                 let planned={let owner=self.owner().map_err(delivery_error)?;sent_patch(&owner,id,args)?};
                 if let Some(target)=planned.move_to.as_ref(){
-                    self.move_acknowledged(&ids,target).map_err(delivery_write_error)?;
+                    let adopted={
+                        let mut owner=self.owner().map_err(delivery_error)?;
+                        let box_info=super::native_mailboxes::get(&owner.index,target).map_err(delivery_error)?;
+                        if box_info.role=="sent"&&!owner.provider.gateway_files_sent(){
+                            adopt_server_sent(&mut owner,id,target)?;
+                            true
+                        }else{false}
+                    };
+                    if !adopted{self.move_acknowledged(&ids,target).map_err(delivery_write_error)?;}
                 }
                 if planned.delta.add.is_empty()&&planned.delta.remove.is_empty(){return Ok(());}
                 self.keywords_acknowledged(&ids,&planned.delta).map_err(delivery_write_error)

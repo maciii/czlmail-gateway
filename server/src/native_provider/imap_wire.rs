@@ -510,7 +510,11 @@ impl ImapSession{
         response.ok_or(Error::Protocol)
     }
     pub(super) fn gmail_find_appended(&mut self,header_id:&str,minimum_uid:u32)->Result<u32,Error>{
-        if self.selected.is_none()||!self.caps.contains("X-GM-EXT-1")||minimum_uid==0||header_id.is_empty()
+        if !self.caps.contains("X-GM-EXT-1"){return Err(Error::Protocol);}
+        self.unique_header_uid(header_id,minimum_uid,None)?.ok_or(Error::Uncertain)
+    }
+    pub(super) fn unique_header_uid(&mut self,header_id:&str,minimum_uid:u32,exclude:Option<u32>)->Result<Option<u32>,Error>{
+        if self.selected.is_none()||minimum_uid==0||header_id.is_empty()
             ||header_id.len()>254||header_id.chars().any(|c|c.is_control()||c.is_whitespace()||matches!(c,'<'|'>')){
             return Err(Error::Protocol);
         }
@@ -526,11 +530,12 @@ impl ImapSession{
             found=true;
             for token in parts{
                 let uid=token.parse::<u32>().ok().filter(|v|*v!=0).ok_or(Error::Protocol)?;
-                if uid<minimum_uid{continue;}
+                if uid<minimum_uid||exclude==Some(uid){continue;}
                 if answer.replace(uid).is_some(){return Err(Error::Uncertain);}
             }
         }
-        answer.ok_or(Error::Uncertain)
+        if !found{return Err(Error::Protocol);}
+        Ok(answer)
     }
     pub(super) fn gmail_move_known(&mut self,epoch:u32,uid:u32,stable:&str,dest:&str)->Result<(),Error>{
         self.match_uid(epoch,uid)?;

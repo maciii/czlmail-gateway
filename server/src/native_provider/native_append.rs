@@ -303,7 +303,7 @@ pub(super) fn store_owned(
 /// and new provider identities; this function proves the current local ones.
 pub(super) fn replace_known(
     tx:&rusqlite::Transaction<'_>,old_id:&str,old_key:&str,old_box:&str,old_uid:u32,old_epoch:u32,
-    mail_box:&str,new_uid:u32,new_epoch:u32,keywords:&BTreeSet<String>,incoming:super::imap_wire::RemoteMessage,
+    mail_box:&str,new_uid:u32,new_epoch:u32,gmail:bool,keywords:&BTreeSet<String>,incoming:super::imap_wire::RemoteMessage,
     modseq:u64,now:DateTime<Utc>,
 )->Result<(String,States),StoreError>{
     if new_uid==0||new_epoch==0||old_uid==0||old_epoch==0||incoming.raw.len()>50_000_000{return Err(StoreError);}
@@ -312,14 +312,14 @@ pub(super) fn replace_known(
     let (before,thread):(u32,String)=tx.query_row("SELECT b.uid_validity,e.thread_id FROM memberships m
         JOIN mailboxes b ON b.id=m.mailbox_id JOIN emails e ON e.id=m.email_id
         WHERE m.email_id=? AND m.mailbox_id=? AND m.uid=? AND b.virtual=0
-        AND e.upstream_id=? AND e.orphaned_from=''",
+        AND coalesce(e.upstream_id,'')=? AND e.orphaned_from=''",
         params![old_id,old_box,old_uid,old_key],|r|Ok((r.get(0)?,r.get(1)?))).map_err(db)?;
-    let dest:u32=tx.query_row("SELECT uid_validity FROM mailboxes WHERE id=? AND virtual=0 AND hidden=1 AND role='all'",
-        [mail_box],|r|r.get(0)).map_err(db)?;
+    let dest:u32=tx.query_row("SELECT uid_validity FROM mailboxes WHERE id=? AND virtual=0 AND hidden=? AND role=?",
+        params![mail_box,gmail,if gmail{"all"}else{"sent"}],|r|r.get(0)).map_err(db)?;
     let physical:i64=tx.query_row("SELECT count(*) FROM memberships m JOIN mailboxes b ON m.mailbox_id=b.id
         WHERE m.email_id=? AND b.virtual=0",[old_id],|r|r.get(0)).map_err(db)?;
     let occupied:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM memberships WHERE mailbox_id=? AND uid=? AND email_id<>?)
-        OR EXISTS(SELECT 1 FROM emails WHERE upstream_id=? AND id<>?)",
+        OR EXISTS(SELECT 1 FROM emails WHERE upstream_id=? AND upstream_id<>'' AND id<>?)",
         params![mail_box,new_uid,old_id,incoming.upstream_id,old_id],|r|r.get(0)).map_err(db)?;
     if before!=old_epoch||dest!=new_epoch||physical!=1||occupied{return Err(StoreError);}
     let linked={
@@ -335,7 +335,7 @@ pub(super) fn replace_known(
     tx.execute("DELETE FROM email_refs WHERE email_id=?",[old_id]).map_err(db)?;
     if tx.execute("UPDATE emails SET upstream_id=?,upstream_thread_id=?,message_id=?,in_reply_to=?,refs=?,subject=?,from_addr=?,
         sender=?,reply_to=?,to_addr=?,cc=?,bcc=?,sent_at=?,received_at=?,size=?,preview=?,has_attachment=?,keywords=?,seen=?,
-        flagged=?,draft=?,answered=?,body_structure=?,orphaned_from='',trash_labels='' WHERE id=? AND upstream_id=?",
+        flagged=?,draft=?,answered=?,body_structure=?,orphaned_from='',trash_labels='' WHERE id=? AND coalesce(upstream_id,'')=?",
         params![incoming.upstream_id,incoming.upstream_thread,message.message_id,json!(message.in_reply_to).to_string(),
             json!(message.refs).to_string(),message.subject,json!(message.from_addr).to_string(),json!(message.sender_addr).to_string(),
             json!(message.reply_to).to_string(),json!(message.to).to_string(),json!(message.cc).to_string(),
@@ -353,4 +353,33 @@ pub(super) fn replace_known(
     changes.push(("Thread",thread.clone(),"updated"));
     if !changes.iter().any(|(_,id,_)|id==mail_box){changes.push(("Mailbox",mail_box.into(),"counts"));}
     Ok((thread,state_frame(tx,ready.0,ready.1,changes,&at)?))
+}
+
+pub(super) struct Outgoing{pub header_id:String,pub body:Option<Vec<u8>>}
+pub(super) fn smtp_outgoing(raw:&[u8],now:DateTime<Utc>)->Result<Outgoing,StoreError>{
+    smtp_outgoing_at(raw,now,None)
+}
+pub(super) fn smtp_outgoing_at(raw:&[u8],now:DateTime<Utc>,fixed:Option<&str>)->Result<Outgoing,StoreError>{
+    let (head,_)=split(raw).ok_or(StoreError)?;
+    let headers=raw_headers(head)?;
+    let from=address_view(headers.get("from").map(String::as_str).unwrap_or_default()).first()
+        .and_then(|value|value.get("email")).and_then(Value::as_str)
+        .map(str::to_owned);
+    let original=headers.get("message-id").map(|v|msgids(v)).and_then(|v|v.into_iter().next());
+    let header_id=if let Some(value)=original.as_ref(){value.clone()}else if let Some(value)=fixed{value.to_string()}else{
+        let mut entropy=[0u8;16];
+        SystemRandom::new().fill(&mut entropy).map_err(|_|StoreError)?;
+        let domain=from.as_deref().and_then(|s|s.rsplit_once('@')).map(|(_,host)|host)
+            .filter(|s|!s.is_empty()&&s.len()<=253&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'.'||b==b'-'))
+            .unwrap_or("gateway.invalid").to_ascii_lowercase();
+        let token=entropy.iter().map(|b|format!("{b:02x}")).collect::<String>();
+        format!("{token}@{domain}")
+    };
+    let missing_date=!headers.contains_key("date");
+    if original.is_some()&&!missing_date{return Ok(Outgoing{header_id,body:None});}
+    let mut out=Vec::with_capacity(raw.len()+128);
+    if original.is_none(){out.extend_from_slice(format!("Message-ID: <{header_id}>\r\n").as_bytes());}
+    if missing_date{out.extend_from_slice(format!("Date: {}\r\n",now.format("%a, %d %b %Y %T %z")).as_bytes());}
+    out.extend_from_slice(raw);
+    Ok(Outgoing{header_id,body:Some(out)})
 }
