@@ -31,6 +31,7 @@ hex = "0.4.3"
 hkdf = "0.13.0"
 htmlize = { version = "1.1.0", default-features = false, features = ["unescape"] }
 http = "1.6.0"
+http-body = "1.1.0"
 http-body-util = "0.1.5"
 httpdate = "1.0.3"
 p256 = { version = "0.14.0", default-features = false, features = ["ecdh", "arithmetic", "std"] }
@@ -72,6 +73,8 @@ unwrap_used = "warn"
 expect_used = "warn"
 
 # 发布镜像跑在小内存 VPS 上: 体积与启动内存优先于编译耗时。
+# 只剥调试信息、保留符号表: panic 日志里的回溯要能看到函数名。
+# panic 保持 unwind: 请求里的 panic 由 middleware::recover 转成 500, abort 会带走整个进程。
 [profile.release]
 lto = "thin"
 codegen-units = 4

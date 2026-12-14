@@ -4,19 +4,19 @@ pub mod logger;
 
 use std::time::Duration;
 
+use std::sync::Arc;
+
 use axum::Router;
-use axum::extract::State;
-use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use rust_web_utils::resputil;
-use serde::Serialize;
 use sqlx::SqlitePool;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::{self, Config};
 use crate::handler::admin_errors::ApiError;
-use crate::{database, service};
+use crate::handler::admin_web;
+use crate::handler::health::{self, Health};
+use crate::{database, middleware, service};
 
 /// Carries the previous master key during `gateway rotate-key`.
 pub const ENV_OLD_MASTER_KEY: &str = "GATEWAY_OLD_MASTER_KEY";
@@ -51,7 +51,8 @@ pub async fn serve(
     version: &'static str,
     shutdown: CancellationToken,
 ) -> Result<(), Error> {
-    let app = router(db, version);
+    let app =
+        router(cfg, db, version).into_make_service_with_connect_info::<std::net::SocketAddr>();
     let listener = bind(&cfg.listen).await?;
     tracing::info!(
         version,
@@ -104,35 +105,16 @@ pub async fn bind(listen: &str) -> Result<TcpListener, Error> {
     }
 }
 
-fn router(db: SqlitePool, version: &'static str) -> Router {
-    Router::new()
-        .route("/healthz", get(health))
-        .with_state(Health { db, version })
-}
-
-#[derive(Clone)]
-struct Health {
-    db: SqlitePool,
-    version: &'static str,
-}
-
-#[derive(Serialize)]
-struct HealthView {
-    status: &'static str,
-    version: &'static str,
-}
-
-/// Answers /healthz for Docker and reverse proxies.
-async fn health(State(h): State<Health>) -> Response {
-    if let Err(e) = sqlx::query("SELECT 1").execute(&h.db).await {
-        tracing::error!(err = %e, "health check failed");
-        return ApiError::DATABASE_UNAVAILABLE.into_response();
+fn router(cfg: &Config, db: SqlitePool, version: &'static str) -> Router {
+    let (web, installed) = admin_web::new_admin_web(&cfg.web_dir);
+    if !installed {
+        tracing::warn!(dir = %cfg.web_dir, "admin web not found; /admin/ answers 503");
     }
-    resputil::ok(HealthView {
-        status: "ok",
-        version: h.version,
-    })
-    .into_response()
+    let app = Router::new()
+        .route("/healthz", get(health::health))
+        .with_state(Health { db, version });
+    let app = admin_web::mount(app, web).fallback(|| async { ApiError::NOT_FOUND });
+    middleware::common(app, middleware::client_ip_fn(Arc::new(cfg.clone())))
 }
 
 /// Re-encrypts all stored secrets from GATEWAY_OLD_MASTER_KEY to GATEWAY_MASTER_KEY.
@@ -175,19 +157,33 @@ mod tests {
     async fn healthz() {
         let dir = tempfile::tempdir().unwrap();
         let db = database::open(dir.path()).await.unwrap();
-        let resp = router(db.clone(), "test")
+        let resp = router(&config(":0"), db.clone(), "test")
             .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(resp.status(), 200);
+        assert!(resp.headers().contains_key("x-request-id"));
         let body = to_bytes(resp.into_body(), 1024).await.unwrap();
         assert_eq!(
             &body[..],
             br#"{"code":200,"data":{"status":"ok","version":"test"},"msg":"success"}"#
         );
 
+        let resp = router(&config(":0"), db.clone(), "test")
+            .oneshot(Request::head("/healthz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 200);
+        assert!(to_bytes(resp.into_body(), 1024).await.unwrap().is_empty());
+
+        let resp = router(&config(":0"), db.clone(), "test")
+            .oneshot(Request::get("/nope").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 404);
+
         db.close().await;
-        let resp = router(db, "test")
+        let resp = router(&config(":0"), db, "test")
             .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
             .await
             .unwrap();

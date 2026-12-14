@@ -513,6 +513,7 @@ dependencies = [
  "hkdf",
  "htmlize",
  "http",
+ "http-body",
  "http-body-util",
  "httpdate",
  "hyper",
