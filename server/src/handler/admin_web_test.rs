@@ -135,17 +135,22 @@ async fn admin_web_real_export() {
     assert_eq!(st, 200, "{asset}");
     assert_eq!(h[CACHE_CONTROL], "public, max-age=31536000, immutable");
 
-    // RSC payloads, including Next 16's route-group files with `!` in the name, both
-    // by their directory path and by the dotted path the client router requests.
-    for p in [
+    // RSC payloads, including Next 16's route-group files with `!` in the name, by the
+    // dotted path the client router requests. A build on Windows writes those files as
+    // nested directories instead of dotted names; there the directory path must work too.
+    let mut paths = vec![
         "/admin/index.txt",
         "/admin/__next._tree.txt",
-        "/admin/__next.!KGNvbnNvbGUp/__PAGE__.txt",
-        "/admin/mailboxes/__next.!KGNvbnNvbGUp/mailboxes/__PAGE__.txt",
+        "/admin/__next.!KGNvbnNvbGUp.__PAGE__.txt",
         "/admin/mailboxes/__next.!KGNvbnNvbGUp.mailboxes.__PAGE__.txt",
         "/admin/login/__next.!KGF1dGgp.login.__PAGE__.txt",
         "/admin/mailboxes/__next.%21KGNvbnNvbGUp.mailboxes.__PAGE__.txt",
-    ] {
+    ];
+    if root.join("__next.!KGNvbnNvbGUp/__PAGE__.txt").exists() {
+        paths.push("/admin/__next.!KGNvbnNvbGUp/__PAGE__.txt");
+        paths.push("/admin/mailboxes/__next.!KGNvbnNvbGUp/mailboxes/__PAGE__.txt");
+    }
+    for p in paths {
         let (st, _, _, h) = get(&app, Method::GET, p).await;
         assert_eq!(st, 200, "{p}");
         assert_eq!(h[CONTENT_TYPE], "text/x-component; charset=utf-8", "{p}");
