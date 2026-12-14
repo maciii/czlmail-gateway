@@ -12,3 +12,4 @@ pub mod password;
 pub mod publicid;
 pub mod ratelimit;
 pub mod settings;
+pub mod upstream;
