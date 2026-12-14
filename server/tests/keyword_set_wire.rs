@@ -7,13 +7,14 @@ mod keyword_tx;
 use czlmail_gateway::protocol::keyword_update::{
     KeywordMethodError, KeywordObjectError, KeywordWorkerError,
 };
-use czlmail_gateway::protocol::keyword_writer::{KeywordBackend, KeywordRecoveryBackend, KeywordWriter, Located, ObservedKeywords, Placement, RepairCommit, StoreMode};
+use czlmail_gateway::protocol::keyword_writer::{KeywordBackend, KeywordWriter, Located, ObservedKeywords, Placement, ScopedKeywordOwner, StoreMode};
+use czlmail_gateway::protocol::keyword_index::{AccountKeywordProvider, OwnedKeywordIndex};
 use http::{Request, StatusCode};
 use keyword_fixture_application::FixtureApplication;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     collections::BTreeSet,
     fs,
     io::{BufRead, BufReader, Write},
@@ -188,10 +189,6 @@ impl Fixture<'_> {
         let mut port = FixtureKeywordPort {
             db: self.open(true).map_err(failure)?,
             calls: &self.worker_calls,
-            readback: None,
-            fail_remove: false,
-            repairs_scheduled: 0,
-            store_modes: Vec::new(),
         };
         let update =
             self.writer.update(&mut port, id, property.as_str(), patch).map_err(|e| match e {
@@ -248,25 +245,21 @@ fn state(db: &Connection, column: &str) -> rusqlite::Result<String> {
 struct FixtureKeywordPort<'a> {
     db: Connection,
     calls: &'a Cell<usize>,
-    readback: Option<ObservedKeywords>,
-    fail_remove: bool,
-    repairs_scheduled: usize,
-    store_modes: Vec<StoreMode>,
 }
 impl FixtureKeywordPort<'_> {
-    fn record(&self, message: &str) -> Result<Option<(u32, u32, BTreeSet<String>)>, KeywordWorkerError> {
-        let row: Option<(u32, u32, String)> = self.db.query_row(
-            "SELECT m.uid,coalesce(nullif(b.uid_validity,0),1),e.keywords FROM emails e JOIN memberships m ON e.id=m.email_id JOIN mailboxes b ON b.id=m.mailbox_id
+    fn record(&self, message: &str) -> Result<Option<(u32, BTreeSet<String>)>, KeywordWorkerError> {
+        let row: Option<(u32, String)> = self.db.query_row(
+            "SELECT m.uid,e.keywords FROM emails e JOIN memberships m ON e.id=m.email_id JOIN mailboxes b ON b.id=m.mailbox_id
              WHERE e.id=? AND e.orphaned_from='' AND m.mailbox_id='m1' AND b.hidden=0",
-            [message], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
+            [message], |r| Ok((r.get(0)?,r.get(1)?)),
         ).optional().map_err(|_|KeywordWorkerError::Storage)?;
-        Ok(row.map(|(uid, epoch, raw)| {
+        Ok(row.map(|(uid, raw)| {
             let words = serde_json::from_str::<std::collections::BTreeMap<String, bool>>(&raw)
                 .unwrap_or_default()
                 .into_iter()
                 .filter_map(|(key, on)| on.then_some(key))
                 .collect();
-            (uid, epoch, words)
+            (uid, words)
         }))
     }
 }
@@ -278,30 +271,26 @@ impl KeywordBackend for FixtureKeywordPort<'_> {
         Ok(())
     }
     fn locate(&mut self, message: &str) -> Result<Option<Located>, KeywordWorkerError> {
-        // The zero-epoch fallback is only for the original happy-path double.
-        self.record(message).map(|r| r.map(|(uid, epoch, keywords)| Located {
-            placement: Placement { mailbox: "m1".into(), uid, uid_validity: epoch },
+        // A synthetic fixed epoch; this double never selects a real folder.
+        self.record(message).map(|r| r.map(|(uid, keywords)| Located {
+            placement: Placement { mailbox: "m1".into(), uid, uid_validity: 1 },
             keywords,
         }))
     }
     fn select(&mut self, target: &Placement) -> Result<(), KeywordWorkerError> {
         assert_eq!(target.mailbox, "m1");
-        assert_ne!(target.uid_validity, 0);
+        assert_eq!(target.uid_validity, 1);
         self.calls.set(self.calls.get() + 1);
         Ok(())
     }
     fn store(
         &mut self,
         target: &Placement,
-        mode: StoreMode,
+        _mode: StoreMode,
         flags: &[String],
         fetched: &mut dyn FnMut(u32, u64),
     ) -> Result<(), KeywordWorkerError> {
         assert!(!flags.is_empty());
-        self.store_modes.push(mode);
-        if self.fail_remove && mode == StoreMode::Remove {
-            return Err(KeywordWorkerError::Unavailable);
-        }
         // Like the Go double, this provider supplies no matching MODSEQ.
         fetched(target.uid.wrapping_add(1), 9000);
         Ok(())
@@ -313,7 +302,7 @@ impl KeywordBackend for FixtureKeywordPort<'_> {
         keywords: &BTreeSet<String>,
         modseq: u64,
     ) -> Result<(), KeywordWorkerError> {
-        let (uid, _, _) = self.record(message)?.ok_or(KeywordWorkerError::Missing)?;
+        let (uid, _) = self.record(message)?.ok_or(KeywordWorkerError::Missing)?;
         assert_eq!(uid, target.uid);
         assert_eq!(modseq, 0);
         let next = keywords.iter().map(String::as_str).collect();
@@ -322,38 +311,67 @@ impl KeywordBackend for FixtureKeywordPort<'_> {
         Ok(())
     }
     fn reconcile(&mut self, _: &Placement) {
-        self.repairs_scheduled += 1;
+        panic!("unexpected ambiguous write in the successful synthetic sequence");
     }
 }
 
-impl KeywordRecoveryBackend for FixtureKeywordPort<'_> {
-    fn observe(&mut self, _: &Placement) -> Result<ObservedKeywords, KeywordWorkerError> {
-        let readback = self.readback.as_ref().ok_or(KeywordWorkerError::Unavailable)?;
+struct RepairCounters {
+    scheduled: Cell<usize>,
+    stores: RefCell<Vec<StoreMode>>,
+}
+
+struct DetachedProvider<'a> {
+    counters: &'a RepairCounters,
+    startup_state: Option<String>,
+    observation: ObservedKeywords,
+    wrong_epoch_first: bool,
+}
+
+impl AccountKeywordProvider for DetachedProvider<'_> {
+    fn startup_state(&mut self) -> Result<String, KeywordWorkerError> {
+        self.startup_state.take().ok_or(KeywordWorkerError::Unavailable)
+    }
+    fn ready(&mut self) -> Result<(), KeywordWorkerError> {
+        Ok(())
+    }
+    fn select(&mut self, target: &Placement) -> Result<(), KeywordWorkerError> {
+        assert_eq!(*target, self.observation.placement);
+        Ok(())
+    }
+    fn store(
+        &mut self, target: &Placement, mode: StoreMode, flags: &[String],
+        _: &mut dyn FnMut(u32, u64),
+    ) -> Result<(), KeywordWorkerError> {
+        assert_eq!(*target, self.observation.placement);
+        self.counters.stores.borrow_mut().push(mode);
+        match mode {
+            StoreMode::Add => {
+                assert!(flags == ["repair"] || flags == ["afterrepair"]);
+                Ok(())
+            }
+            StoreMode::Remove => {
+                assert!(flags.iter().any(|f| f == "\\Seen"));
+                Err(KeywordWorkerError::Unavailable)
+            }
+        }
+    }
+    fn fetch(&mut self, target: &Placement) -> Result<ObservedKeywords, KeywordWorkerError> {
+        assert_eq!(*target, self.observation.placement);
+        let mut placement = self.observation.placement.clone();
+        if std::mem::take(&mut self.wrong_epoch_first) {
+            placement.uid_validity += 1;
+        }
         Ok(ObservedKeywords {
-            placement: readback.placement.clone(),
-            keywords: readback.keywords.clone(),
-            modseq: readback.modseq,
+            placement,
+            keywords: self.observation.keywords.clone(),
+            modseq: self.observation.modseq,
         })
     }
-
-    fn commit_observed(
-        &mut self,
-        message: &str,
-        observation: &ObservedKeywords,
-    ) -> Result<RepairCommit, KeywordWorkerError> {
-        let p = &observation.placement;
-        let epoch = std::num::NonZeroU32::new(p.uid_validity).ok_or(KeywordWorkerError::Storage)?;
-        let words = observation.keywords.iter().map(String::as_str).collect();
-        let committed = keyword_tx::commit_observed_keywords(
-            &mut self.db, message, &p.mailbox, p.uid, epoch, &words, observation.modseq,
-        ).map_err(|_| KeywordWorkerError::Storage)?;
-        Ok(match committed {
-            keyword_tx::ObservationCommit::Applied(_) => RepairCommit::Current,
-            keyword_tx::ObservationCommit::Obsolete => RepairCommit::Obsolete,
-        })
+    fn queue_reconciliation(&mut self, target: &Placement) {
+        assert_eq!(*target, self.observation.placement);
+        self.counters.scheduled.set(self.counters.scheduled.get() + 1);
     }
 }
-
 
 #[test]
 fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
@@ -426,55 +444,81 @@ fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
     assert_eq!(
         db.execute("UPDATE mailboxes SET uid_validity=19 WHERE id='m1'", []).unwrap(), 1
     );
-    let raw_seq: u64 = db.query_row(
-        "SELECT mod_seq FROM memberships WHERE email_id='e1' AND mailbox_id='m1'",
-        [], |row| row.get(0)
+    let (raw_seq, uid, raw): (u64, u32, String) = db.query_row(
+        "SELECT m.mod_seq,m.uid,e.keywords FROM memberships m
+         JOIN emails e ON e.id=m.email_id WHERE m.email_id='e1' AND m.mailbox_id='m1'",
+        [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
     ).unwrap();
     let seq = std::num::NonZeroU64::new(raw_seq.checked_add(1).unwrap()).unwrap();
-    let mut port = FixtureKeywordPort {
-        db,
-        calls: &fixture.worker_calls,
-        readback: None,
-        fail_remove: true,
-        repairs_scheduled: 0,
-            store_modes: Vec::new(),
-    };
-    let row = port.locate("e1").unwrap().unwrap();
-    let mut observed = row.keywords;
+    let mut observed: BTreeSet<String> = serde_json::from_str::<
+        std::collections::BTreeMap<String, bool>>(&raw).unwrap()
+        .into_iter().filter_map(|(name, on)| on.then_some(name)).collect();
     assert!(observed.contains("$seen"));
     assert!(observed.insert("repair"));
-    port.readback = Some(ObservedKeywords {
-        placement: Placement { uid_validity: 20, ..row.placement },
-        keywords: observed.clone(),
-        modseq: seq,
-    });
-    let patch = json!({"keywords": {"repair": true}});
-    let patch = patch.as_object().unwrap();
-    assert_eq!(
-        fixture.writer.update(&mut port, "e1", None, patch),
-        Err(KeywordMethodError::Worker(KeywordWorkerError::Unavailable))
-    );
+
+    let counters = RepairCounters { scheduled: Cell::new(0), stores: RefCell::new(Vec::new()) };
+    let provider = DetachedProvider {
+        counters: &counters,
+        // Test-only observation from the matching synthetic Go copy.
+        startup_state: Some(resumed["states"]["Email"].as_str().unwrap().into()),
+        observation: ObservedKeywords {
+            placement: Placement { mailbox: "m1".into(), uid, uid_validity: 19 },
+            keywords: observed.clone(),
+            modseq: seq,
+        },
+        wrong_epoch_first: true,
+    };
+    let owner = ScopedKeywordOwner::after_startup_sync(OwnedKeywordIndex::new(db, provider))
+        .unwrap();
+    let mut mounted_app = FixtureApplication::new(&fixture);
+    let mount = mounted_app.detached_mount(owner);
+    let args = json!({"accountId":ACCOUNT, "update":{"e1":{"keywords":{"repair":true}}}});
+    let err = |kind| json!(["error", {"type":kind}, "owned"]);
+    assert_eq!(mounted_app.real_dispatch_keyword(args.clone(), &mount, false),
+        err("unknownMethod"));
+    let mut outside = args.clone();
+    outside["accountId"] = json!("outside-fixture");
+    assert_eq!(mounted_app.real_dispatch_keyword(outside, &mount, true),
+        err("accountNotFound"));
+    assert!(counters.stores.borrow().is_empty());
+    assert_eq!(mounted_app.real_dispatch_keyword(args.clone(), &mount, true),
+        err("serverFail"));
     assert_eq!(fixture.snapshot(), resumed);
-    assert_eq!(port.repairs_scheduled, 1);
-    assert_eq!(fixture.writer.repair(&mut port), Err(KeywordWorkerError::Unavailable));
+    assert_eq!(counters.scheduled.get(), 1);
+    assert_eq!(mounted_app.real_dispatch_repair(&mount), Err(KeywordWorkerError::Unavailable));
     assert_eq!(fixture.snapshot(), resumed);
-    assert_eq!(
-        fixture.writer.update(&mut port, "e1", None, patch),
-        Err(KeywordMethodError::Worker(KeywordWorkerError::Unavailable))
-    );
-    port.readback.as_mut().unwrap().placement.uid_validity = 19;
-    assert_eq!(fixture.writer.repair(&mut port), Ok(true));
-    assert_eq!(fixture.writer.repair(&mut port), Ok(false));
-    assert_eq!(fixture.worker_calls.get(), 5);
-    assert_eq!(port.store_modes, [StoreMode::Add, StoreMode::Remove]);
-    let view = FixtureApplication::new(&fixture).email_view();
+    assert_eq!(mounted_app.real_dispatch_keyword(args.clone(), &mount, true),
+        err("serverFail"));
+    assert_eq!(mounted_app.real_dispatch_repair(&mount), Ok(true));
+    assert_eq!(mounted_app.real_dispatch_repair(&mount), Ok(false));
+
+    let noop = json!({"accountId":ACCOUNT,"update":{"e1":{"keywords/repair":true}}});
+    let response = mounted_app.real_dispatch_keyword(noop, &mount, true);
+    assert_eq!(response[0], "Email/set");
+    assert_eq!(response[1]["oldState"], response[1]["newState"]);
+    assert_eq!(response[1]["updated"], json!({"e1":null}));
+    assert_eq!(fixture.worker_calls.get(), 4);
+    assert_eq!(counters.stores.borrow().as_slice(), [StoreMode::Add, StoreMode::Remove]);
+    let view = mounted_app.email_view();
     let expected: std::collections::BTreeMap<_, _> =
         observed.iter().map(|word| (word, true)).collect();
     assert_eq!(view["list"][0]["keywords"], json!(expected));
     assert_eq!(view["state"], fixture.snapshot()["states"]["Email"]);
     assert_ne!(view["state"], resumed["states"]["Email"]);
     assert_eq!(fs::read(&fixture.catalog).unwrap(), main_db);
-    drop(port);
+    // Known-success provider response without a target FETCH: the existing
+    // Go-shaped MODSEQ=0 branch still uses the guarded physical placement.
+    let again = json!({"accountId":ACCOUNT,"update":{"e1":{"keywords/afterrepair":true}}});
+    let response = mounted_app.real_dispatch_keyword(again.clone(), &mount, true);
+    assert_eq!(response[0], "Email/set");
+    assert_ne!(response[1]["oldState"], response[1]["newState"]);
+    assert_eq!(mounted_app.email_view()["list"][0]["keywords"]["afterrepair"], true);
+    assert_eq!(counters.stores.borrow().as_slice(), [StoreMode::Add, StoreMode::Remove, StoreMode::Add]);
+    mounted_app.retire();
+    assert_eq!(mounted_app.real_dispatch_keyword(again, &mount, true), err("unknownMethod"));
+    assert_eq!(mounted_app.real_dispatch_repair(&mount), Err(KeywordWorkerError::Unavailable));
+    drop(mount);
+    drop(mounted_app);
     drop(input);
     assert!(go.wait().unwrap().success());
 }

@@ -19,6 +19,9 @@ pub use registry::{RunnerLease, Status};
 mod email_query;
 pub mod keyword_update;
 pub mod keyword_writer;
+pub mod keyword_index;
+mod keyword_mount;
+pub use keyword_mount::DetachedKeywordMount;
 mod mailbox;
 mod mailbox_query;
 mod metadata;
@@ -123,6 +126,7 @@ impl Fixture {
                 false,
                 None,
                 |_, _| {},
+                None,
                 || {
                     Ok((
                         self.view.clone(),

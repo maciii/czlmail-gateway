@@ -51,6 +51,11 @@ impl Registry {
         })
     }
 
+    pub(super) fn owns_active(&self, account: &str, lease: &RunnerLease) -> bool {
+        lease.id == account && self.running.get(account)
+            .is_some_and(|run| !run.retiring && Arc::ptr_eq(&run.token, &lease.token))
+    }
+
     pub fn update(&mut self, lease: &RunnerLease, status: Status) -> Result<bool, Error> {
         let Some(run) = self
             .running

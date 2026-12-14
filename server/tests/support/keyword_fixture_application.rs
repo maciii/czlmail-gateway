@@ -3,7 +3,8 @@
 //! Intentionally supports one explicit Email/set call per request and never
 //! installs a listener, credentials, provider, app feature, or public route.
 use super::{ACCOUNT, Fixture};
-use czlmail_gateway::protocol::{AppPasswords, Application, Authenticator, Identity, Status};
+use czlmail_gateway::protocol::{AppPasswords, Application, Authenticator, DetachedKeywordMount, Identity, RunnerLease, Status};
+use czlmail_gateway::protocol::{keyword_update::KeywordWorkerError, keyword_writer::{KeywordRecoveryBackend, ScopedKeywordOwner}};
 use http::{Method, Request, Response, StatusCode, header};
 use serde_json::{Value, json};
 
@@ -23,6 +24,7 @@ impl Authenticator for FixtureIdentity {
 pub(super) struct FixtureApplication<'a, 'owner> {
     store: &'a Fixture<'owner>,
     views: Application<FixtureIdentity>,
+    lease: RunnerLease,
 }
 impl<'a, 'owner> FixtureApplication<'a, 'owner> {
     pub(super) fn new(store: &'a Fixture<'owner>) -> Self {
@@ -34,7 +36,7 @@ impl<'a, 'owner> FixtureApplication<'a, 'owner> {
             FixtureIdentity,
         )
         .expect("owned fixture read application");
-        views
+        let lease = views
             .admit_runner(
                 ACCOUNT,
                 Status {
@@ -45,7 +47,7 @@ impl<'a, 'owner> FixtureApplication<'a, 'owner> {
                 },
             )
             .expect("detached fixture runner observation");
-        Self { store, views }
+        Self { store, views, lease }
     }
 
     pub(super) fn route(&self, request: Request<Vec<u8>>) -> Option<Response<Vec<u8>>> {
@@ -116,6 +118,37 @@ impl<'a, 'owner> FixtureApplication<'a, 'owner> {
                 .body(body)
                 .expect("fixed headers"),
         )
+    }
+
+    pub(super) fn detached_mount<B: KeywordRecoveryBackend>(
+        &self, owner: ScopedKeywordOwner<B>,
+    ) -> DetachedKeywordMount<B> {
+        DetachedKeywordMount::new(OWNER.into(), ACCOUNT.into(), self.lease.clone(), owner)
+    }
+
+    pub(super) fn real_dispatch_keyword<B: KeywordRecoveryBackend>(
+        &self, args: Value, mount: &DetachedKeywordMount<B>, armed: bool,
+    ) -> Value {
+        let envelope = json!({"using":[CORE,MAIL],"methodCalls":[["Email/set",args,"owned"]]});
+        let request = Request::post("/jmap/api")
+            .body(serde_json::to_vec(&envelope).unwrap()).unwrap();
+        let response = if armed {
+            self.views.route_in_detached_keyword_rehearsal(request, mount)
+        } else {
+            self.views.route(request)
+        }.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        serde_json::from_slice::<Value>(response.body()).unwrap()["methodResponses"][0].clone()
+    }
+
+    pub(super) fn real_dispatch_repair<B: KeywordRecoveryBackend>(
+        &self, mount: &DetachedKeywordMount<B>,
+    ) -> Result<bool, KeywordWorkerError> {
+        self.views.repair_detached_keywords(mount)
+    }
+
+    pub(super) fn retire(&mut self) {
+        self.views.retire_runner(ACCOUNT)
     }
 
     pub(super) fn email_view(&self) -> Value {

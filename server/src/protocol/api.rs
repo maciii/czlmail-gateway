@@ -49,6 +49,7 @@ pub(super) fn dispatch<'a>(
     gateway_info_enabled: bool,
     plain: Option<&super::PlainSections>,
     mut observe: impl FnMut(&str, &str),
+    keyword: Option<&dyn super::keyword_mount::MountedKeywords>,
     load: impl FnOnce() -> Result<(super::session::View, super::catalog::Scope<'a>), ()>,
 ) -> Response<Value> {
     if body.len() > MAX_BODY {
@@ -128,10 +129,29 @@ pub(super) fn dispatch<'a>(
     let Ok((view, mut scope)) = load() else {
         return super::catalog::internal();
     };
+    let single_keyword_request = body.len() <= 16 * 1024
+        && parsed.len() == 1
+        && created.is_null()
+        && using.iter().any(|value| value == MAIL);
     let state = &view.state;
     let mut done = Vec::new();
     for (method, args, id) in parsed {
         let result = (|| {
+            if method == "Email/set" {
+                let Some(mount) = keyword.filter(|_| single_keyword_request) else {
+                    return Err(json!({"type":"unknownMethod"}));
+                };
+                if args.keys().any(|name| name.starts_with('#')) {
+                    return Err(json!({"type":"unknownMethod"}));
+                }
+                let args = Value::Object(args);
+                if args["accountId"].as_str() != Some(mount.account()) {
+                    return Err(json!({"type":"accountNotFound"}));
+                }
+                scope.lookup(&args["accountId"])?;
+                observe(&method, &id);
+                return mount.invoke(&args);
+            }
             let implementation = Implementation::find(&method, &using)?;
             let args = references::resolve(args, &done)?;
             observe(&method, &id);

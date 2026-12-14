@@ -154,6 +154,54 @@ impl KeywordWriter {
     }
 }
 
+/// Exclusive account-scoped backend owner for the keyword path. Construct it
+/// only after trustworthy account resolution and authoritative startup sync.
+/// Ownership prevents supplying a different connection/provider during repair.
+/// It does not serialize sync jobs or other processes that bypass this owner.
+pub struct ScopedKeywordOwner<B> {
+    backend: Mutex<B>,
+    writer: KeywordWriter,
+}
+
+/// The trusted runner supplies the last authoritative startup synchronization
+/// state for this exact backend. A readiness flag or an on-disk state string
+/// alone is not evidence of startup synchronization.
+pub trait StartupSyncedBackend: KeywordBackend {
+    fn startup_sync_state(&mut self) -> Result<String, Error>;
+}
+
+impl<B: StartupSyncedBackend> ScopedKeywordOwner<B> {
+    pub fn after_startup_sync(mut backend: B) -> Result<Self, Error> {
+        let epoch_state = backend.startup_sync_state()?;
+        backend.ready()?;
+        if epoch_state.is_empty() || backend.state()? != epoch_state {
+            return Err(Error::Unavailable);
+        }
+        Ok(Self { backend: Mutex::new(backend), writer: KeywordWriter::default() })
+    }
+}
+
+impl<B: KeywordBackend> ScopedKeywordOwner<B> {
+    pub fn update(
+        &self,
+        message: &str,
+        if_in_state: Option<&str>,
+        patch: &Map<String, Value>,
+    ) -> Result<KeywordSetResult, KeywordMethodError> {
+        let mut backend = self.backend.lock()
+            .map_err(|_| KeywordMethodError::Worker(Error::Unavailable))?;
+        self.writer.update(&mut *backend, message, if_in_state, patch)
+    }
+}
+
+impl<B: KeywordRecoveryBackend> ScopedKeywordOwner<B> {
+    pub fn repair(&self) -> Result<bool, Error> {
+        let mut backend = self.backend.lock().map_err(|_| Error::Unavailable)?;
+        self.writer.repair(&mut *backend)
+    }
+}
+
+
 struct Session<'a, B> {
     backend: &'a mut B,
     selected: Option<Placement>,

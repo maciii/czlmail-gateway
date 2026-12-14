@@ -40,6 +40,31 @@ impl<A: Authenticator> Application<A> {
     }
 
     pub fn route(&self, req: Request<Vec<u8>>) -> Option<Response<Vec<u8>>> {
+        self.route_inner(req, None)
+    }
+
+    pub fn retire_runner(&mut self, id: &str) {
+        self.gateway.retire_runner(id);
+    }
+
+    /// In-process rehearsal entry. The caller must supply the detached mount
+    /// each time; the ordinary route never enables Email/set.
+    pub fn route_in_detached_keyword_rehearsal<B: super::keyword_writer::KeywordRecoveryBackend>(
+        &self, req: Request<Vec<u8>>, mount: &super::keyword_mount::DetachedKeywordMount<B>,
+    ) -> Option<Response<Vec<u8>>> {
+        self.route_inner(req, Some(mount))
+    }
+
+    /// Owner-side operation; never reachable through HTTP.
+    pub fn repair_detached_keywords<B: super::keyword_writer::KeywordRecoveryBackend>(
+        &self, mount: &super::keyword_mount::DetachedKeywordMount<B>,
+    ) -> Result<bool, super::keyword_update::KeywordWorkerError> {
+        self.gateway.repair_detached_keywords(mount)
+    }
+
+    fn route_inner(
+        &self, req: Request<Vec<u8>>, mount: Option<&dyn super::keyword_mount::MountedKeywords>,
+    ) -> Option<Response<Vec<u8>>> {
         let info = self.gateway.info.as_ref()?;
         if req.method() == Method::GET {
             match req.uri().path() {
@@ -95,7 +120,7 @@ impl<A: Authenticator> Application<A> {
                 _ => {}
             }
         }
-        let (parts, value) = self.gateway.route(req)?.into_parts();
+        let (parts, value) = self.gateway.route_with_detached_keywords(req, mount)?.into_parts();
         let mut bytes = serde_json::to_vec(&value).expect("JSON value");
         bytes.push(b'\n');
         Some(Response::from_parts(parts, bytes))

@@ -80,12 +80,12 @@ fn set_keywords_in(
 /// write connection for one account. This module never opens a database.
 /// Neither stale observations nor ambiguous placements change the database.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum ObservationCommit {
+pub(crate) enum ObservationCommit {
     Applied(Option<States>),
     Obsolete,
 }
 
-pub(super) fn commit_observed_keywords(
+pub(crate) fn commit_observed_keywords(
     db: &mut Connection,
     expected_email: &str,
     mailbox: &str,
@@ -93,6 +93,33 @@ pub(super) fn commit_observed_keywords(
     uid_validity: std::num::NonZeroU32,
     keywords: &BTreeSet<&str>,
     modseq: std::num::NonZeroU64,
+) -> Result<ObservationCommit> {
+    commit_bound_keywords(db, expected_email, mailbox, uid, uid_validity, keywords, modseq.get())
+}
+
+/// A confirmed provider STORE may produce no matching UID FETCH (legacy
+/// MODSEQ=0). Preserve that acknowledgement case without weakening the
+/// stricter observed-repair path, which takes NonZeroU64.
+pub(crate) fn commit_acknowledged_keywords(
+    db: &mut Connection,
+    expected_email: &str,
+    mailbox: &str,
+    uid: u32,
+    uid_validity: std::num::NonZeroU32,
+    keywords: &BTreeSet<&str>,
+    modseq: u64,
+) -> Result<ObservationCommit> {
+    commit_bound_keywords(db, expected_email, mailbox, uid, uid_validity, keywords, modseq)
+}
+
+fn commit_bound_keywords(
+    db: &mut Connection,
+    expected_email: &str,
+    mailbox: &str,
+    uid: u32,
+    uid_validity: std::num::NonZeroU32,
+    keywords: &BTreeSet<&str>,
+    modseq: u64,
 ) -> Result<ObservationCommit> {
     if expected_email.is_empty() || mailbox.is_empty() || uid == 0 {
         return Err(rusqlite::Error::InvalidQuery);
@@ -121,13 +148,13 @@ pub(super) fn commit_observed_keywords(
     let [(actual_mailbox, actual_uid, epoch, stored, saved)] = bindings.as_slice() else {
         return Ok(ObservationCommit::Obsolete);
     };
-    let modseq = modseq.get();
+
     if actual_mailbox != mailbox || *actual_uid != uid || *epoch != uid_validity.get()
-        || *stored > modseq
+        || (modseq != 0 && *stored > modseq)
     {
         return Ok(ObservationCommit::Obsolete);
     }
-    if *stored == modseq {
+    if modseq != 0 && *stored == modseq {
         let saved: BTreeMap<String, bool> = serde_json::from_str(saved)
             .map_err(|_| rusqlite::Error::InvalidQuery)?;
         if saved.len() != keywords.len() || !keywords.iter().all(|k| saved.get(*k) == Some(&true)) {

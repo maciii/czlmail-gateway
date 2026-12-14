@@ -321,9 +321,43 @@ impl<A: Authenticator> ReadGateway<A> {
 
     /// Allows trusted internal method ports to receive caller metadata.
     /// IDs are never added to wire responses.
+    pub(super) fn repair_detached_keywords(
+        &self,
+        mount: &dyn super::keyword_mount::MountedKeywords,
+    ) -> Result<bool, super::keyword_update::KeywordWorkerError> {
+        use super::keyword_update::KeywordWorkerError as WriteError;
+        if !self.active_keyword_lease(mount) {
+            return Err(WriteError::Unavailable);
+        }
+        let (_, mut scope) = self.load(mount.user()).map_err(|_| WriteError::Unavailable)?;
+        scope.lookup(&Value::String(mount.account().into())).map_err(|_| WriteError::Unavailable)?;
+        mount.repair()
+    }
+
+    fn active_keyword_lease(&self, mount: &dyn super::keyword_mount::MountedKeywords) -> bool {
+        self.registry.try_borrow().is_ok_and(|r| r.owns_active(mount.account(), mount.lease()))
+    }
+
     pub fn route_with_method_context(
         &self,
         req: Request<Vec<u8>>,
+        port: impl FnMut(MethodContext<'_>),
+    ) -> Option<Response<Value>> {
+        self.route_inner(req, None, port)
+    }
+
+    pub(super) fn route_with_detached_keywords(
+        &self,
+        req: Request<Vec<u8>>,
+        mount: Option<&dyn super::keyword_mount::MountedKeywords>,
+    ) -> Option<Response<Value>> {
+        self.route_inner(req, mount, |_| {})
+    }
+
+    fn route_inner(
+        &self,
+        req: Request<Vec<u8>>,
+        mount: Option<&dyn super::keyword_mount::MountedKeywords>,
         mut port: impl FnMut(MethodContext<'_>),
     ) -> Option<Response<Value>> {
         if let Some(port) = self.admin.as_deref() {
@@ -375,6 +409,7 @@ impl<A: Authenticator> ReadGateway<A> {
             }
         };
         if !session {
+            let keyword = mount.filter(|m| m.user() == user.as_str() && self.active_keyword_lease(*m));
             return Some(api::dispatch(
                 req.body(),
                 self.info.is_some(),
@@ -387,6 +422,7 @@ impl<A: Authenticator> ReadGateway<A> {
                         call_id,
                     })
                 },
+                keyword,
                 || self.load(&user),
             ));
         }
