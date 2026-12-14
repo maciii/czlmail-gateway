@@ -3,7 +3,7 @@
 //! default listener, OS signal, provider, production key or environment use.
 use chrono::{DateTime,Utc};
 use http::{Request,Response,StatusCode};
-use std::{collections::BTreeMap,sync::Arc,time::Duration};
+use std::{collections::{BTreeMap,BTreeSet},sync::Arc,time::Duration};
 use crate::protocol::blob_routes::{DetachedBlobs,UploadIdentitySource};
 use crate::{admin_web::AdminWeb,legacy_boot::{BootError,DetachedSnapshot,ExistingGateway},
     maintenance::{DetachedMaintenance,MaintenanceError,Task},
@@ -63,6 +63,7 @@ pub struct DetachedHost<A>{
     admin_accounts:Option<crate::protocol::admin_accounts::AdminAccounts>,
     maintenance:Option<Arc<DetachedMaintenance>>,
     workers:BTreeMap<String,Worker>,
+    pending_retire:BTreeSet<String>,
     quiescing:bool,
 }
 #[derive(Debug,thiserror::Error)]
@@ -99,7 +100,7 @@ impl<A:Authenticator> DetachedHost<A>{
         Self{gateway,events:DetachedEventHub::default(),peers:Default::default(),maintenance:None,
             #[cfg(feature="legacy-keyring")]
             admin_accounts:None,
-            workers:BTreeMap::new(),quiescing:false}
+            workers:BTreeMap::new(),pending_retire:BTreeSet::new(),quiescing:false}
     }
 
     /// Explicitly bind the Rust candidate; only an already-owned, closed copy
@@ -258,7 +259,7 @@ impl<A:Authenticator> DetachedHost<A>{
     /// transport. No socket, threads or network-client factory is used.
     /// Existing Go route names and the ordinary Rust read routes stay intact.
     pub fn dispatch_from_transport<S:UploadIdentitySource>(
-        &self,mut req:Request<Vec<u8>>,peer:std::net::SocketAddr,routes:&OwnedRequestRoutes<'_,S>,
+        &mut self,mut req:Request<Vec<u8>>,peer:std::net::SocketAddr,routes:&OwnedRequestRoutes<'_,S>,
         now:DateTime<Utc>,finish:impl FnOnce()->DateTime<Utc>,
     )->OwnedReply{
         self.peers.stamp(&mut req,peer);
@@ -266,7 +267,7 @@ impl<A:Authenticator> DetachedHost<A>{
     }
 
     pub fn dispatch<S:UploadIdentitySource>(
-        &self,req:Request<Vec<u8>>,routes:&OwnedRequestRoutes<'_,S>,now:DateTime<Utc>,
+        &mut self,req:Request<Vec<u8>>,routes:&OwnedRequestRoutes<'_,S>,now:DateTime<Utc>,
         finish:impl FnOnce()->DateTime<Utc>,
     )->OwnedReply{
         if self.quiescing{return OwnedReply::Response(draining());}
@@ -275,6 +276,16 @@ impl<A:Authenticator> DetachedHost<A>{
             && let Some(action)=crate::protocol::admin_accounts::operation(&req){
             let parts=accts.route(action,&req,now.clone());
             return OwnedReply::Response(crate::protocol::owned_response(parts));
+        }
+        #[cfg(feature="legacy-keyring")]
+        if let Some(accts)=&self.admin_accounts
+            && let Some(action)=crate::protocol::admin_accounts::user_operation(&req){
+            let (reply,effect)=accts.route_user(&req,action,now);
+            if let Some(user)=effect.end_streams{let _=self.events.end_user(&user);}
+            for id in effect.retire{
+                if !self.retire(&id){self.pending_retire.insert(id);}
+            }
+            return OwnedReply::Response(crate::protocol::owned_response(reply));
         }
         #[cfg(feature="legacy-keyring")]
         if let Some(accts)=&self.admin_accounts
@@ -288,6 +299,16 @@ impl<A:Authenticator> DetachedHost<A>{
             && let Some(operation)=crate::protocol::admin_accounts::oauth_app_operation(&req){
             let response=accts.route_oauth_app(&req,operation,now);
             return OwnedReply::Response(crate::protocol::owned_response(response));
+        }
+        #[cfg(feature="provider-source")]
+        if let Some(accts)=&self.admin_accounts
+            && let Some(action)=crate::protocol::admin_accounts::upstream_operation(&req){
+            let (reply,effect)=accts.route_upstream(&req,action,now);
+            if let Some(user)=effect.end_streams{let _=self.events.end_user(&user);}
+            if let Some(id)=effect.retire{
+                if !self.retire(&id){self.pending_retire.insert(id);}
+            }
+            return OwnedReply::Response(crate::protocol::owned_response(reply));
         }
         #[cfg(feature="provider-source")]
         if let Some(accts)=&self.admin_accounts
@@ -350,8 +371,11 @@ impl<A:Authenticator> DetachedHost<A>{
         self.gateway.route_detached_bundle(req,ports)
     }
     #[cfg(feature="socket-host")]
-    fn project_worker_reports(&mut self){
+    pub(crate) fn project_worker_reports(&mut self){
         if self.quiescing{return;}
+        for id in std::mem::take(&mut self.pending_retire){
+            if !self.retire(&id){self.pending_retire.insert(id);}
+        }
         let statuses=self.workers.values().filter_map(|worker|
             worker.owner.observed_status().map(|s|(worker.lease.clone(),s))).collect::<Vec<_>>();
         for (lease,status) in statuses{let _=self.gateway.application().update_runner(&lease,status);}

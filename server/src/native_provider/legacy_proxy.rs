@@ -31,6 +31,7 @@ fn user(raw:&str)->Result<Zeroizing<Vec<u8>>,Error>{
     if std::str::from_utf8(&out).is_err(){return Err(Error::Address);}
     Ok(out)
 }
+pub(super) fn valid_url(raw:&str)->bool{parse(raw,Zeroizing::new(Vec::new()),false).is_ok()}
 fn parse(raw:&str,password:Zeroizing<Vec<u8>>,allow_private:bool)->Result<Proxy,Error>{
     let source=raw.strip_prefix("socks5://").filter(|_|raw.len()<=300).ok_or(Error::Address)?;
     let simple=source.strip_suffix('/').unwrap_or(source);

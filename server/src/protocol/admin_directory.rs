@@ -26,6 +26,7 @@ fn decoded(s:&str, form:bool)->Option<String>{
     }
     String::from_utf8(out).ok()
 }
+pub(super) fn decode_public_id(raw:&str)->Option<String>{id(raw)}
 fn id(raw:&str)->Option<String>{
     decoded(raw,false).filter(|v| !v.is_empty()&&v.len()<=64&&
         v.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'_'||c==b'-'))
@@ -100,6 +101,11 @@ fn caps(raw:&str)->Value{
 }
 /// Preserve the existing password-presence fields without selecting sealed
 /// values. Never expose unstructured remote error strings in an offline view.
+#[cfg(feature="provider-source")]
+pub(super) fn written_upstream_card(db:&Connection,id:&str)->rusqlite::Result<Option<Value>>{
+    db.query_row(&format!("{UPSTREAM_FIELDS} WHERE a.public_id=?"),[id],
+        |r|upstream_view(r,&Registry::default())).optional()
+}
 fn upstream_view(r:&Row<'_>,registry:&Registry)->rusqlite::Result<Value>{
     let public=r.get::<_,String>(0)?;
     let paused=r.get::<_,bool>(18)?;

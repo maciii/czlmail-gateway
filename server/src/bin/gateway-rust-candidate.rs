@@ -2,14 +2,15 @@
 //! Go command. No production-ready state is implied by this binary.
 use czlmail_gateway::{
     admin_web::AdminWeb,
-    gateway_host::{OwnedRequestRoutes,SocketKernel},
     go_keyring::MasterKey,
     legacy_boot::{LegacyCommand,legacy_command},
-    protocol::{DetachedRoutes,blob_routes::UploadIdentitySource},
+    protocol::blob_routes::UploadIdentitySource,
     runtime_boot::{self,DataMode,PreparedRuntime},
     server_transport::Shutdown,
     uploads::UploadError,
 };
+#[cfg(not(feature="provider-source"))]
+use czlmail_gateway::{gateway_host::{OwnedRequestRoutes,SocketKernel},protocol::DetachedRoutes};
 use chrono::{DateTime,Utc};
 use ring::rand::{SecureRandom,SystemRandom};
 use std::{collections::BTreeMap,env,io::{self,Write},path::{Path,PathBuf},process::ExitCode};
@@ -71,8 +72,8 @@ fn serve()->Result<(),&'static str>{
     let upload=prepared.claim_uploads(UploadIds).map_err(|_|"could not own the candidate upload directory")?;
     prepared.host().mount_catalogue_retention().map_err(|_|"could not own candidate scheduled tasks")?;
     #[cfg(feature="provider-source")]
-    let native={
-        use czlmail_gateway::native_fleet::NativeSelection;
+    let ownership={
+        use czlmail_gateway::native_fleet::{NativeSelection,RosterPolicy};
         let setting=|name|->Result<String,&'static str>{
             env::var_os(name).map(|s|s.into_string().map_err(|_|"invalid native provider selection")).transpose()
                 .map(Option::unwrap_or_default)
@@ -81,34 +82,42 @@ fn serve()->Result<(),&'static str>{
         let smtp=setting("GATEWAY_RUST_NATIVE_SMTP_IDS")?;
         let gmail_send=setting("GATEWAY_RUST_NATIVE_GMAIL_SEND_IDS")?;
         let selection=NativeSelection::parse(&imap,&smtp,&gmail_send).map_err(|_|"invalid native provider selection")?;
-        if !selection.is_empty()&&!matches!(mode,DataMode::ClosedGoCopy){
+        let policy=setting("GATEWAY_RUST_ACCOUNT_OWNERSHIP")?;
+        let delivery=setting("GATEWAY_RUST_CATALOGUE_SEND")?;
+        if (!selection.is_empty()||!policy.is_empty()||!delivery.is_empty())&&!matches!(mode,DataMode::ClosedGoCopy){
             return Err("native providers require an explicit closed-copy launch");
         }
-        prepared.prepare_native_fleet(selection,utc()).map_err(|_|"could not prepare selected native accounts")?
+        match policy.as_str(){
+            "" if delivery.is_empty()=>RosterPolicy::Selected(selection),
+            "catalogue" if selection.is_empty()&&matches!(delivery.as_str(),""|"true")=>
+                RosterPolicy::Catalogue{send_existing:delivery=="true"},
+            _=>return Err("invalid or conflicting owned provider policy"),
+        }
     };
     #[cfg(not(feature="provider-source"))]
-    if env::var_os("GATEWAY_RUST_NATIVE_IMAP_IDS").is_some()||env::var_os("GATEWAY_RUST_NATIVE_SMTP_IDS").is_some()||env::var_os("GATEWAY_RUST_NATIVE_GMAIL_SEND_IDS").is_some(){
+    if env::var_os("GATEWAY_RUST_NATIVE_IMAP_IDS").is_some()||env::var_os("GATEWAY_RUST_NATIVE_SMTP_IDS").is_some()||env::var_os("GATEWAY_RUST_NATIVE_GMAIL_SEND_IDS").is_some()
+        ||env::var_os("GATEWAY_RUST_ACCOUNT_OWNERSHIP").is_some()||env::var_os("GATEWAY_RUST_CATALOGUE_SEND").is_some(){
         return Err("native providers require the explicit provider-source build feature");
     }
     let cancelled=Shutdown::default();
     let trigger=cancelled.clone();
     ctrlc::set_handler(move||trigger.begin()).map_err(|_|"could not install candidate shutdown hook")?;
     let listener=prepared.host().bind_rust_candidate(true).map_err(|_|"could not bind the opted-in loopback candidate")?;
-    let mut account_writes=DetachedRoutes::new();
     #[cfg(feature="provider-source")]
-    {
-        native.install(&mut account_writes).map_err(|_|"could not mount native account routes")?;
-        native.start_after_listener(&listener).map_err(|_|"could not activate the selected IMAP workers")?;
-    }
-    let routes=OwnedRequestRoutes{jmap:&account_writes,blobs:Some(&upload),retained_mail:true,
-        event_streams:true,maintenance_run_now:true,system_status:true};
     let outcome={
+        use czlmail_gateway::native_fleet::NativeKernel;
+        let mut kernel=NativeKernel::bind_after_listener(&mut prepared,&upload,ownership,&listener,utc())
+            .map_err(|_|"could not prepare the selected owned native routes")?;
+        listener.serve(&mut kernel,cancelled)
+    };
+    #[cfg(not(feature="provider-source"))]
+    let outcome={
+        let account_writes=DetachedRoutes::new();
+        let routes=OwnedRequestRoutes{jmap:&account_writes,blobs:Some(&upload),retained_mail:true,
+            event_streams:true,maintenance_run_now:true,system_status:true};
         let mut kernel=SocketKernel::from_owned_host(prepared.host(),&routes,true);
         listener.serve(&mut kernel,cancelled)
     };
-    drop(account_writes);
-    #[cfg(feature="provider-source")]
-    drop(native);
     drop(upload);
     if prepared.close().is_err(){return Err("candidate graph did not drain");}
     outcome.map_err(|_|"candidate HTTP transport stopped unsuccessfully")

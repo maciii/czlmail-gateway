@@ -17,6 +17,11 @@ use sha2::{Digest,Sha256};
 use std::{collections::BTreeMap,net::IpAddr,sync::{Arc,Mutex},time::Instant};
 use zeroize::Zeroizing;
 
+mod user_writes;
+pub(crate) use user_writes::user_operation;
+#[cfg(feature="provider-source")]mod upstream_writes;
+#[cfg(feature="provider-source")]pub(crate) use upstream_writes::upstream_operation;
+
 const MAX_REQUEST:usize=16*1024;
 const MAX_COOKIES:usize=8192;
 const SESSION_MAX_AGE:i64=30*86400;

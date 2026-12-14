@@ -3,6 +3,11 @@
 //! launch permit. The candidate CLI does not start any providers.
 mod provider_policy;
 mod legacy_proxy;
+pub(crate) fn valid_configured_mail_host(host:&str)->bool{provider_policy::hostname(host)}
+pub(crate) fn allowed_configured_mail_ip(host:&str)->bool{
+    host.parse::<std::net::IpAddr>().map_or(true,|ip|provider_policy::safe_addr(ip,false))
+}
+pub(crate) fn valid_saved_proxy_url(url:&str)->bool{legacy_proxy::valid_url(url)}
 pub(crate) mod oauth_https;
 pub(crate) mod oauth_access;
 mod provider_journal;

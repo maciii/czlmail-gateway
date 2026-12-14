@@ -12,6 +12,9 @@ use chrono::{DateTime,Utc};
 use rusqlite::OptionalExtension;
 use std::collections::BTreeSet;
 
+#[cfg(feature="socket-host")]mod live;
+#[cfg(feature="socket-host")]pub use live::{NativeKernel,RosterPolicy};
+
 const MAX_NATIVE:usize=5;
 #[derive(Debug,thiserror::Error)]
 pub enum FleetError{
