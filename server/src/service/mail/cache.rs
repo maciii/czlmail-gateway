@@ -450,7 +450,8 @@ impl FillGuard<'_> {
     fn finish(&mut self, res: Result<(), CacheError>) {
         self.cache.lock().fills.remove(self.key);
         if let Some(tx) = self.tx.take() {
-            let _ = tx.send(Some(res));
+            // Stored even when nobody waits, so no result is ever dropped.
+            tx.send_replace(Some(res));
         }
     }
 }
