@@ -1,4 +1,9 @@
 //! Shared libraries, ported from Go `pkg/*`.
 
+pub mod imapc;
+pub mod netx;
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod imaptest;
 #[cfg(feature = "test-support")]
 pub mod oauthtest;
