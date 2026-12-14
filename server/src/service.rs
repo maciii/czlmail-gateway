@@ -24,8 +24,8 @@ pub mod publicid;
 pub mod push_store;
 pub mod ratelimit;
 pub mod settings;
-pub mod system;
 pub mod submission;
+pub mod system;
 pub mod upstream;
 
 #[cfg(test)]
