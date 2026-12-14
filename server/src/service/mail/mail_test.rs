@@ -219,12 +219,16 @@ async fn cache_shares_one_fetch() {
     let dir = tempfile::tempdir().unwrap();
     let c = Cache::new(dir.path().to_path_buf(), 1000).await.unwrap();
     let fetches = AtomicUsize::new(0);
-    let gate = tokio::sync::Notify::new();
+    // A watch, not Notify::notify_waiters: the fetch may only start waiting
+    // after the release (the fill first creates its directory and file on
+    // the blocking pool), and notify_waiters keeps no permit for it.
+    let (open_gate, gate) = tokio::sync::watch::channel(false);
     let fetch = async || {
         let f = c
             .open("a/shared", |mut w| async {
                 fetches.fetch_add(1, Ordering::SeqCst);
-                gate.notified().await;
+                let mut gate = gate.clone();
+                gate.wait_for(|open| *open).await.unwrap();
                 let r = w.write_all(b"shared").await;
                 (
                     w,
@@ -237,12 +241,129 @@ async fn cache_shares_one_fetch() {
     };
     let release = async {
         tokio::time::sleep(Duration::from_millis(50)).await;
-        gate.notify_waiters();
+        open_gate.send_replace(true);
     };
     let (a, b, ()) = tokio::join!(fetch(), fetch(), release);
     assert_eq!(a, b"shared");
     assert_eq!(b, b"shared");
     assert_eq!(fetches.load(Ordering::SeqCst), 1);
+}
+
+/// Fills key with data once the gate opens, counting fetches.
+async fn gated_open(
+    c: Arc<Cache>,
+    key: String,
+    data: &'static [u8],
+    fetches: Arc<AtomicUsize>,
+    gate: tokio::sync::watch::Receiver<bool>,
+) -> Vec<u8> {
+    let f = c
+        .open(&key, |mut w| async move {
+            fetches.fetch_add(1, Ordering::SeqCst);
+            let mut gate = gate;
+            let _ = gate.wait_for(|open| *open).await;
+            let r = w.write_all(data).await;
+            (
+                w,
+                r.map_err(|e| crate::service::upstream::classify("fill", e)),
+            )
+        })
+        .await
+        .unwrap();
+    read_all(f).await.unwrap()
+}
+
+// The shared-fetch state machine under real parallelism: many callers of one
+// key, a fetching caller dropped while others wait, and distinct keys filling
+// and evicting at once. Every iteration must finish well within its deadline.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cache_shared_fetch_stress() {
+    let dir = tempfile::tempdir().unwrap();
+    for (max, iterations) in [(1 << 20, 200), (100, 100)] {
+        let c = Arc::new(
+            Cache::new(dir.path().join(format!("c{max}")), max)
+                .await
+                .unwrap(),
+        );
+        for i in 0..iterations {
+            let round = async {
+                // Many callers of one key share one fetch.
+                let fetches = Arc::new(AtomicUsize::new(0));
+                let (open, gate) = tokio::sync::watch::channel(false);
+                let key = format!("a/shared{i}");
+                let mut tasks = Vec::new();
+                for _ in 0..8 {
+                    tasks.push(tokio::spawn(gated_open(
+                        Arc::clone(&c),
+                        key.clone(),
+                        b"0123456789",
+                        Arc::clone(&fetches),
+                        gate.clone(),
+                    )));
+                }
+                tokio::task::yield_now().await;
+                open.send_replace(true);
+                for t in tasks {
+                    assert_eq!(t.await.unwrap(), b"0123456789");
+                }
+                if max > 1000 {
+                    assert_eq!(fetches.load(Ordering::SeqCst), 1, "round {i}");
+                }
+
+                // The fetching caller goes away: a waiter fetches again.
+                let fetches = Arc::new(AtomicUsize::new(0));
+                let (_never, stuck) = tokio::sync::watch::channel(false);
+                let key = format!("b/dropped{i}");
+                let first = tokio::spawn(gated_open(
+                    Arc::clone(&c),
+                    key.clone(),
+                    b"first",
+                    Arc::clone(&fetches),
+                    stuck,
+                ));
+                while fetches.load(Ordering::SeqCst) == 0 {
+                    tokio::task::yield_now().await;
+                }
+                let (open, gate) = tokio::sync::watch::channel(true);
+                let second = tokio::spawn(gated_open(
+                    Arc::clone(&c),
+                    key.clone(),
+                    b"second",
+                    Arc::clone(&fetches),
+                    gate,
+                ));
+                tokio::task::yield_now().await;
+                first.abort();
+                assert_eq!(second.await.unwrap(), b"second");
+                assert_eq!(fetches.load(Ordering::SeqCst), 2, "round {i}");
+                drop(open);
+
+                // Distinct keys at once.
+                let (open, gate) = tokio::sync::watch::channel(true);
+                let fetches = Arc::new(AtomicUsize::new(0));
+                let tasks: Vec<_> = (0..16)
+                    .map(|k| {
+                        tokio::spawn(gated_open(
+                            Arc::clone(&c),
+                            format!("c/k{i}-{k}"),
+                            b"abcdefghij",
+                            Arc::clone(&fetches),
+                            gate.clone(),
+                        ))
+                    })
+                    .collect();
+                for t in tasks {
+                    assert_eq!(t.await.unwrap(), b"abcdefghij");
+                }
+                assert_eq!(fetches.load(Ordering::SeqCst), 16);
+                drop(open);
+            };
+            tokio::time::timeout(Duration::from_secs(10), round)
+                .await
+                .unwrap_or_else(|_| panic!("max {max}: round {i} hung"));
+        }
+        assert!(c.size() <= max, "cache holds {}", c.size());
+    }
 }
 
 #[tokio::test]
