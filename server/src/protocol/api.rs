@@ -140,6 +140,7 @@ pub(super) fn dispatch<'a>(
     let state = &view.state;
     let mut done = Vec::new();
     for (method, args, id) in parsed {
+        let mut implicit=Vec::new();
         let result = (|| {
             if matches!(method.as_str(), "Email/set" | "Mailbox/set" | "EmailSubmission/set" | "Identity/set" | "Email/import") {
                 let capability = if matches!(method.as_str(),"EmailSubmission/set" | "Identity/set") {
@@ -177,7 +178,7 @@ pub(super) fn dispatch<'a>(
                 };
                 scope.lookup(&args["accountId"])?;
                 observe(&method, &id);
-                return mount.invoke(&args, &mut created);
+                return mount.invoke_with_followup(&args,&mut created,&mut implicit);
             }
             if using.iter().any(|v| v == super::submission_reads::CAPABILITY) {
                 if let Some(db) = submission {
@@ -208,7 +209,9 @@ pub(super) fn dispatch<'a>(
             Ok(payload) => json!([method, payload, id]),
             Err(err) => json!(["error", err, id]),
         };
+        let successful=response[0]!="error";
         done.push(response);
+        if successful{for (name,value) in implicit {done.push(json!([name,value,id]));}}
     }
     let mut out = json!({"methodResponses":done,"sessionState":state});
     if return_created && created.as_object().is_some_and(|m| !m.is_empty()) {

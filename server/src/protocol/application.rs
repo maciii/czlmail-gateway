@@ -16,6 +16,30 @@ pub(super) struct GatewayInfo {
     pub admin_url: String,
 }
 
+
+pub(crate) enum DetachedRequestTarget{
+    Events,
+    Task,
+    MailCache(String),
+    UploadOrDownload,
+    JmapRequest,
+    Ordinary,
+}
+pub(crate) fn classify_detached_request(req:&Request<Vec<u8>>)->DetachedRequestTarget{
+    use super::blob_routes::{Target,target};
+    if req.method()==Method::GET&&req.uri().path()=="/jmap/eventsource"{return DetachedRequestTarget::Events;}
+    if super::admin_tasks::target(req).is_some(){return DetachedRequestTarget::Task;}
+    if let Some(blob)=target(req){
+        return match blob{
+            Target::Download{account,id,..} if id.starts_with(['m','p'])=>
+                DetachedRequestTarget::MailCache(account.into()),
+            _=>DetachedRequestTarget::UploadOrDownload,
+        };
+    }
+    if req.method()==Method::POST&&req.uri().path()=="/jmap/api"{return DetachedRequestTarget::JmapRequest;}
+    DetachedRequestTarget::Ordinary
+}
+
 pub struct Application<A> {
     gateway: ReadGateway<A>,
 }
@@ -72,6 +96,14 @@ impl<A: Authenticator> Application<A> {
     }
 
 
+
+    pub(crate) fn detached_cache_unavailable(&self,req:&Request<Vec<u8>>,account:&str)->Response<Vec<u8>>{
+        use super::blob_routes::to_wire;
+        if let Err(error)=self.gateway.authorize_detached_blob(req,account){return to_wire(error);}
+        to_wire(super::problem(StatusCode::SERVICE_UNAVAILABLE,"about:blank",50310,
+            "upstream_unavailable","The mailbox is unavailable."))
+    }
+
     pub(crate) fn route_in_detached_cache_rehearsal(
         &self,req:Request<Vec<u8>>,root:&Path,lease:&RunnerLease,now:chrono::DateTime<chrono::Utc>,
     )->Option<Response<Vec<u8>>>{
@@ -88,6 +120,14 @@ impl<A: Authenticator> Application<A> {
                 "upstream_unavailable","The mailbox is unavailable.")));
         }
         Some(super::cached_mail::serve(&req,root,account,id,&name,now))
+    }
+
+
+    pub(crate) fn route_in_detached_task_rehearsal(
+        &self,req:&Request<Vec<u8>>,now:chrono::DateTime<chrono::Utc>,
+        finish:impl FnOnce()->chrono::DateTime<chrono::Utc>,
+    )->Option<Response<Vec<u8>>>{
+        self.gateway.route_detached_task_run(req,now,finish).map(super::blob_routes::to_wire)
     }
 
     pub fn event_subscription(
@@ -115,6 +155,11 @@ impl<A: Authenticator> Application<A> {
 
     pub fn route(&self, req: Request<Vec<u8>>) -> Option<Response<Vec<u8>>> {
         self.route_inner(req, super::owned_dispatch::Routing::None)
+    }
+
+
+    pub(crate) fn finish_runner(&mut self, lease:&RunnerLease)->bool{
+        self.gateway.finish_runner(lease)
     }
 
     pub fn retire_runner(&mut self, id: &str) {

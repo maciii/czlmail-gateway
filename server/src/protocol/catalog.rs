@@ -401,6 +401,17 @@ impl<A: Authenticator> ReadGateway<A> {
         Ok(result)
     }
 
+
+    pub(super) fn route_detached_task_run(
+        &self,req:&Request<Vec<u8>>,now:chrono::DateTime<chrono::Utc>,
+        finish:impl FnOnce()->chrono::DateTime<chrono::Utc>,
+    )->Option<Response<Value>>{
+        let task=super::admin_tasks::target(req)?;
+        let port=self.admin.as_deref()?;
+        let scheduler=self.maintenance.as_deref()?;
+        Some(super::admin_tasks::run(&self.db,port,scheduler,req,task,now,finish))
+    }
+
     pub(super) fn authorize_detached_blob(
         &self, req: &Request<Vec<u8>>, account: &str,
     ) -> Result<String, Response<Value>> {

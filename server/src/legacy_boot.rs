@@ -66,6 +66,23 @@ fn no_sidecar(dir: &Path, base: &str) -> bool {
 }
 
 impl DetachedSnapshot {
+    /// This disposal-only command is intentionally not wired to the default
+    /// CLI. Closure/key parsing/network adapters remain outside this method.
+    pub fn rotate_detached_envelopes(
+        &mut self,codec:&mut impl crate::legacy_rotation::DetachedEnvelopeCodec,
+        now:chrono::DateTime<chrono::Utc>,
+    )->Result<usize,crate::legacy_rotation::RotateError>{
+        use crate::legacy_rotation::RotateError;
+        use rusqlite::{Connection,OpenFlags};
+        if !no_sidecar(&self.path,"gateway.sqlite"){return Err(RotateError::Store);}
+        let mut db=Connection::open_with_flags(self.path.join("gateway.sqlite"),
+            OpenFlags::SQLITE_OPEN_READ_WRITE|OpenFlags::SQLITE_OPEN_NOFOLLOW)
+            .map_err(|_|RotateError::Store)?;
+        db.pragma_update(None,"trusted_schema",false).map_err(|_|RotateError::Store)?;
+        db.busy_timeout(std::time::Duration::from_secs(5)).map_err(|_|RotateError::Store)?;
+        crate::legacy_rotation::rotate(&mut db,codec,now)
+    }
+
     pub fn claim_closed_copy(root: &Path) -> Result<Self, BootError> {
         if !root.is_absolute() || root.parent().is_none() {
             return Err(BootError::Snapshot);
@@ -128,6 +145,18 @@ impl<A: Authenticator> ExistingGateway<A> {
         let application = Application::open(&snapshot.path, base.trim(), version, auth)
             .map_err(|_| BootError::Application)?;
         Ok(Self { snapshot, application, admin_web: None })
+    }
+
+
+    pub(crate) fn application_ref(&self) -> &Application<A> {&self.application}
+
+    pub(crate) fn own_detached_retention(&self) -> Result<std::sync::Arc<crate::maintenance::DetachedMaintenance>,BootError>{
+        use rusqlite::{Connection,OpenFlags};
+        let db=Connection::open_with_flags(self.snapshot.path.join("gateway.sqlite"),
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW).map_err(|_|BootError::Application)?;
+        db.pragma_update(None,"trusted_schema",false).map_err(|_|BootError::Application)?;
+        db.busy_timeout(std::time::Duration::from_secs(5)).map_err(|_|BootError::Application)?;
+        Ok(std::sync::Arc::new(crate::maintenance::DetachedMaintenance::from_owned_catalogue(db)))
     }
 
     pub fn application(&mut self) -> &mut Application<A> {

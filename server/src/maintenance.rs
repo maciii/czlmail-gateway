@@ -10,19 +10,25 @@ use std::{collections::{BTreeMap, VecDeque}, sync::Mutex};
 const INTERVAL_SECONDS: i64 = 6 * 60 * 60;
 const HISTORY: usize = 20;
 const MAX_ROWS: usize = 10_000;
-const KINDS: [Task; 3] = [Task::AdminSessions, Task::AuditLogs, Task::Submissions];
+pub(crate) const TASKS:[Task;5]=[Task::AdminSessions,Task::AuditLogs,Task::UpstreamMetrics,
+    Task::PushSubscriptions,Task::Submissions];
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Task {
     AdminSessions,
     AuditLogs,
+    UpstreamMetrics,
+    PushSubscriptions,
     Submissions,
 }
 impl Task {
+    pub fn named(name:&str)->Option<Self>{TASKS.into_iter().find(|s|s.name()==name)}
     pub fn name(self) -> &'static str {
         match self {
             Task::AdminSessions => "admin_sessions",
             Task::AuditLogs => "audit_logs",
+            Task::UpstreamMetrics=>"upstream_metrics",
+            Task::PushSubscriptions=>"push_subscriptions",
             Task::Submissions => "submissions",
         }
     }
@@ -56,13 +62,13 @@ impl DetachedMaintenance {
     pub fn from_owned_catalogue(catalogue: Connection) -> Self {
         Self {
             catalogue: Mutex::new(catalogue),
-            scheduler: Mutex::new((false,KINDS.into_iter().map(|task| (task,Slot::default())).collect())),
+            scheduler: Mutex::new((false,TASKS.into_iter().map(|task| (task,Slot::default())).collect())),
         }
     }
 
     pub fn status(&self) -> Result<Value, MaintenanceError> {
         let g = self.scheduler.lock().map_err(|_| MaintenanceError::Stopped)?;
-        Ok(json!(KINDS.iter().map(|kind| {
+        Ok(json!(TASKS.iter().map(|kind| {
             let slot = &g.1[kind];
             json!({"name":kind.name(),"intervalSeconds":INTERVAL_SECONDS,
                 "running":slot.running,"nextRunAt":slot.next.as_ref().map(format_time),
@@ -177,6 +183,41 @@ fn prune(db: &mut Connection, kind: Task, now: DateTime<Utc>) -> rusqlite::Resul
                 out
             };
             for id in stale { deleted += tx.execute("DELETE FROM audit_logs WHERE id=?", [id])?; }
+        }
+        Task::UpstreamMetrics => {
+            let cut=cutoff(&now,30)?;
+            let stale={
+                let mut q=tx.prepare("SELECT account_id,hour FROM upstream_metric_hours
+                    ORDER BY account_id,hour LIMIT 10001")?;
+                let mut rows=q.query([])?;
+                let (mut scanned,mut out)=(0,Vec::new());
+                while let Some(row)=rows.next()? {
+                    scanned+=1;
+                    if scanned>MAX_ROWS{return Err(rusqlite::Error::InvalidQuery);}
+                    let hour:String=row.get(1)?;
+                    if decode_time(&hour)?<cut{out.push((row.get::<_,String>(0)?,hour));}
+                }
+                out
+            };
+            for (id,hour) in stale{
+                deleted+=tx.execute("DELETE FROM upstream_metric_hours WHERE account_id=? AND hour=?",params![id,hour])?;
+            }
+        }
+        Task::PushSubscriptions => {
+            // Never select endpoint, unsealed values, or verification fields.
+            let stale={
+                let mut q=tx.prepare("SELECT id,expires FROM push_subscriptions ORDER BY id LIMIT 10001")?;
+                let mut rows=q.query([])?;
+                let (mut scanned,mut out)=(0,Vec::new());
+                while let Some(row)=rows.next()? {
+                    scanned+=1;
+                    if scanned>MAX_ROWS{return Err(rusqlite::Error::InvalidQuery);}
+                    let expires:String=row.get(1)?;
+                    if decode_time(&expires)?<now{out.push(row.get::<_,i64>(0)?);}
+                }
+                out
+            };
+            for id in stale{deleted+=tx.execute("DELETE FROM push_subscriptions WHERE id=?",[id])?;}
         }
         Task::Submissions => {
             let cut = cutoff(&now,7)?;

@@ -31,6 +31,8 @@ pub(super) trait DetachedMutationMount {
     fn lease(&self) -> &RunnerLease;
     fn accepts(&self, method: &str) -> bool;
     fn invoke(&self, args: &Value, request_ids: &mut Value) -> Result<Value, Value>;
+    fn invoke_with_followup(&self,args:&Value,known:&mut Value,_:&mut Vec<(&'static str,Value)>)
+        ->Result<Value,Value>{self.invoke(args,known)}
     fn write_blocked(&self)->bool {false}
     fn repair(&self) -> Result<bool, KeywordWorkerError> {
         Err(KeywordWorkerError::Unavailable)

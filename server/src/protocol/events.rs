@@ -67,9 +67,14 @@ struct Viewer {
     latest: StateMap,
     finished: bool,
 }
+#[derive(Default)]
+struct HubState{
+    closed:bool,
+    viewers:Vec<Weak<Mutex<Viewer>>>,
+}
 #[derive(Clone, Default)]
 pub struct DetachedEventHub {
-    running: Arc<Mutex<Vec<Weak<Mutex<Viewer>>>>>,
+    running: Arc<Mutex<HubState>>,
 }
 pub struct Subscription {
     viewer: Arc<Mutex<Viewer>>,
@@ -83,12 +88,13 @@ impl DetachedEventHub {
         &self, user: String, accounts: BTreeSet<String>, options: EventOptions,
     ) -> Result<Subscription, EventsUnavailable> {
         let mut running = self.running.lock().map_err(|_| EventsUnavailable)?;
-        running.retain(|w| w.upgrade().is_some_and(|a| a.lock().is_ok_and(|v| !v.finished)));
-        if running.len() >= MAX_STREAMS || accounts.len() > MAX_PENDING_ACCOUNTS { return Err(EventsUnavailable); }
+        if running.closed {return Err(EventsUnavailable);}
+        running.viewers.retain(|w| w.upgrade().is_some_and(|a| a.lock().is_ok_and(|v| !v.finished)));
+        if running.viewers.len() >= MAX_STREAMS || accounts.len() > MAX_PENDING_ACCOUNTS { return Err(EventsUnavailable); }
         let viewer = Arc::new(Mutex::new(Viewer {
             user, accounts, options, pending: BTreeMap::new(), latest: BTreeMap::new(), finished: false,
         }));
-        running.push(Arc::downgrade(&viewer));
+        running.viewers.push(Arc::downgrade(&viewer));
         Ok(Subscription { viewer })
     }
 
@@ -96,10 +102,27 @@ impl DetachedEventHub {
     /// No HTTP method can invoke this function.
     pub fn end_user(&self, user: &str) -> Result<(), EventsUnavailable> {
         let running = self.running.lock().map_err(|_| EventsUnavailable)?;
-        for weak in running.iter() {
+        for weak in running.viewers.iter() {
             if let Some(v) = weak.upgrade() {
                 let mut v = v.lock().map_err(|_| EventsUnavailable)?;
                 if v.user == user { v.finished = true; v.pending.clear(); }
+            }
+        }
+        Ok(())
+    }
+
+
+    /// Irreversibly stop subscribers and publishers in the owned graph.
+    /// This does not run a thread or issue a network close itself.
+    pub fn close(&self)->Result<(),EventsUnavailable>{
+        let mut running=self.running.lock().map_err(|_|EventsUnavailable)?;
+        running.closed=true;
+        for weak in running.viewers.drain(..){
+            if let Some(viewer)=weak.upgrade(){
+                let mut v=viewer.lock().unwrap_or_else(|e|e.into_inner());
+                v.finished=true;
+                v.pending.clear();
+                v.latest.clear();
             }
         }
         Ok(())
@@ -128,7 +151,8 @@ impl ScopedEventEmitter {
     ) -> Result<(), EventsUnavailable> {
         if !self.lease.live() { return Err(EventsUnavailable); }
         let running = self.hub.running.lock().map_err(|_| EventsUnavailable)?;
-        for weak in running.iter() {
+        if running.closed||!self.lease.live(){return Err(EventsUnavailable);}
+        for weak in running.viewers.iter() {
             let Some(viewer) = weak.upgrade() else { continue; };
             let mut v = viewer.lock().map_err(|_| EventsUnavailable)?;
             if v.finished || v.user != self.user || !v.accounts.contains(&self.account) {

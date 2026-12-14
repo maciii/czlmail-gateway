@@ -7,6 +7,8 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest,Sha256};
 use std::{collections::{BTreeMap,BTreeSet}, sync::Mutex};
 
+pub use super::submission_plans::SentAction;
+
 const MAX_DRAFT: usize = 50_000_000;
 const MAX_RECIPIENTS: usize = 500;
 
@@ -50,6 +52,12 @@ pub trait AccountDelivery {
     fn deliver(&mut self, draft: &Draft, envelope: &Envelope) -> Result<Acceptance, DeliveryFailure>;
     fn now(&self) -> DateTime<Utc>;
     fn committed_state(&mut self, _state: &str) {}
+    /// Explicit opt-in to account-owned synthetic Sent actions.
+    fn supports_post_send(&self)->bool{false}
+    fn mail_state(&mut self)->Result<String,DeliveryFailure>{Err(DeliveryFailure::Unavailable)}
+    fn finish_sent(&mut self,_email:&str,_action:&SentAction)->Result<(),DeliveryFailure>{
+        Err(DeliveryFailure::Unavailable)
+    }
 }
 
 struct Owned<D> {
@@ -76,8 +84,16 @@ impl<D: AccountDelivery> SubmissionWriter<D> {
         if args["accountId"].as_str() != Some(self.account.as_str()) {
             return Err(error("accountNotFound",""));
         }
-        let mut owned = self.owner.lock().map_err(storage)?;
-        run(&self.account, &mut owned, args, ids)
+        if !args["onSuccessUpdateEmail"].is_null()||!args["onSuccessDestroyEmail"].is_null(){
+            return Err(error("unknownMethod",""));
+        }
+        self.set_with_followup(args,ids).map(|(primary,_)|primary)
+    }
+    pub(super) fn set_with_followup(&self,args:&Value,ids:&mut BTreeMap<String,String>)
+        ->Result<(Value,Option<Value>),Value>{
+        if args["accountId"].as_str()!=Some(self.account.as_str()){return Err(error("accountNotFound",""));}
+        let mut owned=self.owner.lock().map_err(storage)?;
+        run(&self.account,&mut owned,args,ids)
     }
 }
 
@@ -203,9 +219,17 @@ fn duplicate(db: &Connection, account: &str, draft: &Draft, hash: &str, now: &Da
     ).optional()
 }
 
+
+struct Created{
+    view:Value,
+    /// Present only for freshly accepted and recorded deliveries. A deduped
+    /// request must never refile or delete the initial message.
+    fresh:Option<(String,String)>,
+}
+
 fn create<D: AccountDelivery>(
     account:&str, owned:&mut Owned<D>, arg:&Value, ids:&BTreeMap<String,String>,
-) -> Result<Value,Value> {
+) -> Result<Created,Value> {
     if !arg.is_object() { return Err(error("invalidProperties","The create object is not valid.")); }
     if !arg["undoStatus"].is_null() && arg["undoStatus"]!="final" {
         return Err(field("undoStatus","Delayed sending is not supported."));
@@ -234,7 +258,7 @@ fn create<D: AccountDelivery>(
     let hash:String=Sha256::digest(&draft.bytes).iter().map(|b|format!("{b:02x}")).collect();
     let now=owned.delivery.now();
     if let Some(prior)=duplicate(&owned.db,account,&draft,&hash,&now).map_err(storage)? {
-        return Ok(prior);
+        return Ok(Created{view:prior,fresh:None});
     }
     if owned.suspended {return Err(error("serverFail","Delivery requires reconciliation; no repeat send."));}
     if draft.from.is_empty() {return Err(error("forbiddenFrom","The email has no From address."));}
@@ -265,6 +289,7 @@ fn create<D: AccountDelivery>(
         }
         Err(failure)=>return Err(from_port(failure)),
     };
+    let draft_id=draft.email.clone();
     let delivered=receipt.sent_email.filter(|s|!s.is_empty()).unwrap_or(draft.email);
     let thread=receipt.sent_thread.filter(|s|!s.is_empty()).unwrap_or(draft.thread);
     let mid=receipt.delivered_message_id.filter(|s|!s.is_empty()).unwrap_or(draft.message_id);
@@ -289,7 +314,7 @@ fn create<D: AccountDelivery>(
         // invite a duplicate send. This in-memory fence is not durable.
         owned.suspended=true;
     }
-    Ok(view(&id,&thread,&date(&now),status))
+    Ok(Created{view:view(&id,&thread,&date(&now),status),fresh:written.is_ok().then_some((draft_id,delivered))})
 }
 
 fn objects<'a>(value: &'a Value, key:&str) -> Result<Option<&'a Map<String,Value>>,Value> {
@@ -299,15 +324,15 @@ fn objects<'a>(value: &'a Value, key:&str) -> Result<Option<&'a Map<String,Value
 
 fn run<D:AccountDelivery>(
     account:&str, owned:&mut Owned<D>, args:&Value, ids:&mut BTreeMap<String,String>,
-) -> Result<Value,Value> {
+) -> Result<(Value,Option<Value>),Value> {
     let create_args=objects(args,"create")?;
     let update=objects(args,"update")?;
     let destroy=match &args["destroy"] {
         Value::Null=> &[][..], Value::Array(v)=>v.as_slice(),
         _=>return Err(error("invalidArguments","Expected a destroy array.")),
     };
-    // Post-send Email/set effects need the full draft/Sent-copy lifecycle.
-    if !args["onSuccessUpdateEmail"].is_null() || !args["onSuccessDestroyEmail"].is_null() {
+    let plans=super::submission_plans::plans(args)?;
+    if !plans.is_empty()&&!owned.delivery.supports_post_send(){
         return Err(error("unknownMethod",""));
     }
     let count=create_args.map_or(0,Map::len)+update.map_or(0,Map::len)+destroy.len();
@@ -326,11 +351,20 @@ fn run<D:AccountDelivery>(
     let mut refused_update=Map::new();
     let mut deleted=Vec::new();
     let mut refused_delete=Map::new();
+    let mut followups=Vec::new();
     for (cid,arg) in create_args.into_iter().flatten() {
         match create(account,owned,arg,ids) {
-            Ok(row)=>{
-                ids.insert(cid.clone(),row["id"].as_str().unwrap_or_default().into());
-                made.insert(cid.clone(),row);
+            Ok(created)=>{
+                let sid=created.view["id"].as_str().unwrap_or_default().to_owned();
+                if let Some((draft,delivered))=created.fresh{
+                    if let Some(plan)=plans.get(&format!("#{cid}")){
+                        followups.push((draft,plan.clone()));
+                    }else if let Some(plan)=plans.get(&sid){
+                        followups.push((delivered,plan.clone()));
+                    }
+                }
+                ids.insert(cid.clone(),sid);
+                made.insert(cid.clone(),created.view);
             }
             Err(e)=>{refused_create.insert(cid.clone(),e);}
         }
@@ -368,8 +402,34 @@ fn run<D:AccountDelivery>(
     }
     let next=state(&owned.db,account).map_err(storage)?;
     if next!=old {owned.delivery.committed_state(&next);}
+
+    let implicit=if followups.is_empty(){None}else{
+        let initial=owned.delivery.mail_state();
+        let mut result=super::submission_plans::Results::new(account,initial.as_ref().ok().cloned());
+        for (email,action) in followups{
+            let outcome=if owned.suspended||initial.is_err(){
+                Err(error("serverFail","A prior write needs reconciliation."))
+            }else{
+                super::submission_plans::validate(&action).and_then(|()|{
+                    match owned.delivery.finish_sent(&email,&action){
+                        Ok(())=>Ok(()),
+                        Err(DeliveryFailure::Uncertain|DeliveryFailure::Internal)=>{
+                            owned.suspended=true;
+                            Err(error("serverFail","Sent filing could not be confirmed; do not repeat delivery."))
+                        }
+                        Err(DeliveryFailure::MissingDraft)=>Err(error("notFound","")),
+                        Err(failure)=>Err(from_port(failure)),
+                    }
+                })
+            };
+            result.apply(email,&action,outcome);
+        }
+        let current=owned.delivery.mail_state().ok().or_else(||initial.ok());
+        Some(result.response(current))
+    };
+
     let nonempty=|map:Map<String,Value>|(!map.is_empty()).then_some(map);
-    Ok(json!({"accountId":account,"oldState":old,"newState":next,"created":nonempty(made),
+    Ok((json!({"accountId":account,"oldState":old,"newState":next,"created":nonempty(made),
         "updated":nonempty(changed),"destroyed":(!deleted.is_empty()).then_some(deleted),
-        "notCreated":nonempty(refused_create),"notUpdated":nonempty(refused_update),"notDestroyed":nonempty(refused_delete)}))
+        "notCreated":nonempty(refused_create),"notUpdated":nonempty(refused_update),"notDestroyed":nonempty(refused_delete)}),implicit))
 }

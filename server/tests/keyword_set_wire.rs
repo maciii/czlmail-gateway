@@ -950,9 +950,32 @@ Synthetic attachment bytes";
         assert_eq!(app.task_status(tasks.clone())[0]["lastRun"], run);
     }
     {
-        use czlmail_gateway::protocol::submission_set::{Acceptance,AccountDelivery,DeliveryFailure,Draft,Envelope,SubmissionWriter};
-        struct FakeDelivered { calls: std::rc::Rc<Cell<u32>> }
+        use czlmail_gateway::protocol::submission_set::{Acceptance,AccountDelivery,DeliveryFailure,Draft,Envelope,SentAction,SubmissionWriter};
+        struct FakeDelivered { calls: std::rc::Rc<Cell<u32>>, filings:std::rc::Rc<Cell<u32>>, index:Connection }
         impl AccountDelivery for FakeDelivered {
+            fn supports_post_send(&self)->bool{true}
+            fn mail_state(&mut self)->Result<String,DeliveryFailure>{
+                self.index.query_row("SELECT generation||'-'||email_seq FROM index_meta WHERE id=1",
+                    [],|r|r.get(0)).map_err(|_|DeliveryFailure::Internal)
+            }
+            fn finish_sent(&mut self,email:&str,action:&SentAction)->Result<(),DeliveryFailure>{
+                assert_eq!(email,"e1");
+                let SentAction::Patch(p)=action else {panic!("unexpected fixture Sent action")};
+                assert_eq!(p["keywords/fixture-filing"],true);
+                let (mailbox,uid,raw):(String,u32,String)=self.index.query_row(
+                    "SELECT m.mailbox_id,m.uid,e.keywords FROM memberships m JOIN emails e ON e.id=m.email_id
+                     WHERE m.email_id=? ORDER BY m.mailbox_id LIMIT 1",[email],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
+                ).map_err(|_|DeliveryFailure::Internal)?;
+                let mut words:BTreeSet<String>=serde_json::from_str::<std::collections::BTreeMap<String,bool>>(&raw)
+                    .unwrap().into_iter().filter_map(|(k,on)|on.then_some(k)).collect();
+                words.insert("fixture-filing".into());
+                let borrowed=words.iter().map(String::as_str).collect();
+                keyword_tx::set_keywords(&mut self.index,&mailbox,uid,&borrowed,0)
+                    .map_err(|_|DeliveryFailure::Internal)?;
+                self.filings.set(self.filings.get()+1);
+                Ok(())
+            }
+
             fn load_draft(&mut self,id:&str)->Result<Draft,DeliveryFailure>{
                 if id!="e1" {return Err(DeliveryFailure::MissingDraft);}
                 Ok(Draft{email:"e1".into(),thread:"t1".into(),message_id:"<synthetic@example.invalid>".into(),
@@ -974,17 +997,25 @@ Synthetic attachment bytes";
         let db=Connection::open_with_flags(&fixture.catalog,
             OpenFlags::SQLITE_OPEN_READ_WRITE|OpenFlags::SQLITE_OPEN_NOFOLLOW).unwrap();
         let calls=std::rc::Rc::new(Cell::new(0));
-        let writer=SubmissionWriter::new(ACCOUNT.into(),db,FakeDelivered{calls:calls.clone()});
+        let filings=std::rc::Rc::new(Cell::new(0));
+        let writer=SubmissionWriter::new(ACCOUNT.into(),db,FakeDelivered{calls:calls.clone(),
+            filings:filings.clone(),index:fixture.open(true).unwrap()});
         let mount=app.detached_submission(writer);
-        let arg=json!({"accountId":ACCOUNT,"create":{"first":{"identityId":"synthetic-identity","emailId":"e1"}}});
+        let arg=json!({"accountId":ACCOUNT,"create":{"first":{"identityId":"synthetic-identity","emailId":"e1"}},
+            "onSuccessUpdateEmail":{"#first":{"keywords/fixture-filing":true}}});
         let sent=app.write_submission(arg.clone(),&mount);
         assert_eq!(sent["methodResponses"][0][0],"EmailSubmission/set");
         let result=&sent["methodResponses"][0][1];
         let id=result["created"]["first"]["id"].as_str().unwrap();
         assert_eq!(result["created"]["first"]["undoStatus"],"final");
         assert_eq!(sent["createdIds"]["first"],id);
+        assert_eq!(sent["methodResponses"][1][0],"Email/set");
+        assert_eq!(sent["methodResponses"][1][1]["updated"],json!({"e1":null}));
+        assert_eq!(filings.get(),1);
         let retry=app.write_submission(arg,&mount);
         assert_eq!(retry["methodResponses"][0][1]["created"]["first"]["id"],id);
+        assert_eq!(retry["methodResponses"].as_array().unwrap().len(),1);
+        assert_eq!(filings.get(),1);
         assert_eq!(calls.get(),1);
         let out=app.read_submission("EmailSubmission/get", json!({"accountId":ACCOUNT,"ids":[id]}));
         assert_eq!(out[1]["list"][0]["id"],id);

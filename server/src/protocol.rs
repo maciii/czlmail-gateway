@@ -1,6 +1,7 @@
 //! Offline transport-neutral handlers. No listener or production authenticator.
 mod admin_reads;
 mod admin_directory;
+mod admin_tasks;
 mod owned_dispatch;
 mod cached_mail;
 pub use owned_dispatch::{DetachedRoutes,RouteError};
@@ -8,7 +9,7 @@ mod admin_settings;
 mod admission;
 pub use admin_reads::{AdminSession, AdminSessionPort};
 mod api;
-mod application;
+pub(crate) mod application;
 pub use admission::{AdmissionClock, BasicLimiter, ProcessClock, Reservation, TrustedPeer};
 pub use application::Application;
 mod basic;
@@ -56,6 +57,7 @@ pub mod session_auth;
 mod thread;
 mod submission_reads;
 pub mod submission_set;
+mod submission_plans;
 mod submission_mount;
 pub use submission_mount::DetachedSubmissionMount;
 

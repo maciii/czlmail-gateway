@@ -11,6 +11,12 @@ pub mod startup;
 pub mod legacy_boot;
 
 #[cfg(feature = "offline-protocol")]
+pub mod gateway_host;
+
+#[cfg(feature = "offline-protocol")]
+pub mod legacy_rotation;
+
+#[cfg(feature = "offline-protocol")]
 pub mod admin_web;
 
 #[cfg(feature = "offline-protocol")]

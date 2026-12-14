@@ -22,6 +22,15 @@ impl<D: AccountDelivery> DetachedMutationMount for DetachedSubmissionMount<D> {
     fn lease(&self)->&RunnerLease {&self.lease}
     fn write_blocked(&self)->bool{self.writer.write_blocked()}
     fn accepts(&self,method:&str)->bool {method=="EmailSubmission/set"}
+    fn invoke_with_followup(&self,args:&Value,known:&mut Value,implicit:&mut Vec<(&'static str,Value)>)
+        ->Result<Value,Value>{
+        let mut ids:BTreeMap<String,String> = known.as_object().into_iter().flatten()
+            .filter_map(|(key,value)|value.as_str().map(|v|(key.clone(),v.into()))).collect();
+        let (primary,followup)=self.writer.set_with_followup(args,&mut ids)?;
+        if known.is_object(){*known=json!(ids);}
+        if let Some(value)=followup{implicit.push(("Email/set",value));}
+        Ok(primary)
+    }
     fn invoke(&self,args:&Value,known:&mut Value)->Result<Value,Value> {
         let mut ids:BTreeMap<String,String> = known.as_object().into_iter().flatten()
             .filter_map(|(key,value)|value.as_str().map(|v|(key.clone(),v.into()))).collect();
