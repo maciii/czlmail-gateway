@@ -12,13 +12,18 @@ path = "src/main.rs"
 
 [dependencies]
 axum = "0.8.9"
+base64 = "0.23.1"
 bytes = "1.12.2"
 chrono = { version = "0.4.46", default-features = false, features = ["std", "clock", "serde"] }
 futures-util = "0.3.34"
+getrandom = "0.4.4"
 http = "1.6.0"
-rust-web-utils = { version = "0.1.3", features = ["axum", "tower", "bootutil-rustls"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
+rust-web-utils = { version = "0.1.3", features = ["axum", "tower"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+sha2 = "0.11.3"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "chrono"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-util", "fs"] }
@@ -27,9 +32,15 @@ tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["trace", "limit", "timeout", "catch-panic"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["json"] }
+url = "2.5.9"
 
 [dev-dependencies]
+czlmail-gateway = { path = ".", features = ["test-support"] }
 tempfile = "3.27.0"
+
+[features]
+# Stand-ins (OAuth provider, ...) that integration tests of other packages import.
+test-support = []
 
 [lints.rust]
 unsafe_code = "forbid"
