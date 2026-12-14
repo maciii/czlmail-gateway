@@ -93,6 +93,24 @@ impl Error {
     }
 }
 
+impl From<imapc::Error> for Error {
+    fn from(e: imapc::Error) -> Self {
+        classify("imap", e)
+    }
+}
+
+impl From<crate::service::mailindex::Error> for Error {
+    fn from(e: crate::service::mailindex::Error) -> Self {
+        classify("index", e)
+    }
+}
+
+impl From<sqlx::Error> for Error {
+    fn from(e: sqlx::Error) -> Self {
+        classify("index", e)
+    }
+}
+
 /// Wraps `err` as an [`Error`], keeping an existing one (also when it is the
 /// cause of `err`).
 pub fn classify(op: &str, err: impl Into<BoxError>) -> Error {
@@ -126,7 +144,7 @@ pub fn is_kind(err: &(dyn StdError + 'static), k: ErrorKind) -> bool {
 
 /// Visits `err` and its causes, looking inside `io::Error`s too (their
 /// `source` skips the wrapped error).
-fn chain_any<'a>(
+pub(crate) fn chain_any<'a>(
     err: &'a (dyn StdError + 'static),
     mut f: impl FnMut(&'a (dyn StdError + 'static)) -> bool,
 ) -> bool {
@@ -151,7 +169,7 @@ fn chain_any<'a>(
 }
 
 /// The first error of type `T` in `err`'s chain.
-fn find<'a, T: StdError + 'static>(err: &'a (dyn StdError + 'static)) -> Option<&'a T> {
+pub(crate) fn find<'a, T: StdError + 'static>(err: &'a (dyn StdError + 'static)) -> Option<&'a T> {
     let mut out = None;
     chain_any(err, |e| {
         out = e.downcast_ref::<T>();
@@ -161,7 +179,7 @@ fn find<'a, T: StdError + 'static>(err: &'a (dyn StdError + 'static)) -> Option<
 }
 
 /// The IMAP status answer in `err`'s chain.
-fn find_status<'a>(err: &'a (dyn StdError + 'static)) -> Option<&'a imapc::StatusError> {
+pub(crate) fn find_status<'a>(err: &'a (dyn StdError + 'static)) -> Option<&'a imapc::StatusError> {
     let mut out = None;
     chain_any(err, |e| {
         out = e.downcast_ref::<imapc::StatusError>().or_else(|| {
@@ -174,7 +192,7 @@ fn find_status<'a>(err: &'a (dyn StdError + 'static)) -> Option<&'a imapc::Statu
 }
 
 /// The dial failure in `err`'s chain (imapc keeps it transparent).
-fn find_netx<'a>(err: &'a (dyn StdError + 'static)) -> Option<&'a netx::Error> {
+pub(crate) fn find_netx<'a>(err: &'a (dyn StdError + 'static)) -> Option<&'a netx::Error> {
     let mut out = None;
     chain_any(err, |e| {
         out = e

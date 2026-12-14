@@ -13,6 +13,7 @@
 //! cleanly.
 
 mod errors;
+pub mod imap;
 mod optional;
 mod runner;
 mod send;
@@ -385,10 +386,11 @@ struct Registry {
 
 /// The built-in kinds, registered on first use.
 static REGISTRY: LazyLock<RwLock<Registry>> = LazyLock::new(|| {
-    RwLock::new(Registry {
-        factories: HashMap::new(),
-        probers: HashMap::new(),
-    })
+    let mut factories: HashMap<String, Factory> = HashMap::new();
+    let mut probers: HashMap<String, Prober> = HashMap::new();
+    factories.insert(KIND_IMAP.to_owned(), imap::factory);
+    probers.insert(KIND_IMAP.to_owned(), imap::prober);
+    RwLock::new(Registry { factories, probers })
 });
 
 /// Makes a kind available (tests replace a built-in kind with it).
