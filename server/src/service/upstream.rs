@@ -14,6 +14,7 @@
 
 mod errors;
 mod optional;
+mod runner;
 mod send;
 
 use std::collections::HashMap;
@@ -39,6 +40,7 @@ pub use optional::{
     Identity, IdentitySource, MailboxSetter, MessageSender, SearchFilter, SendOptions, SendResult,
     TextSearcher, search_filter_of,
 };
+pub use runner::{Events, Runner, Status, Timing};
 pub use send::{
     DeliveryResult, FileSentRequest, FileSentResult, LATE_COPY_WINDOW, LearnedFn, Outgoing,
     RecipientResult, SENT_COPY_AUTO, SENT_COPY_GATEWAY, SENT_COPY_SERVER, SENT_COPY_WAIT,
