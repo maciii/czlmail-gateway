@@ -41,7 +41,9 @@ pub(super) fn get(
             | "to" | "cc" | "bcc" | "replyTo" | "subject" | "sentAt" | "preview" => {
                 fields.insert(name);
             }
-            "bodyStructure" | "bodyValues" | "textBody" | "attachments" if plain.is_some() => {
+            "bodyStructure" | "bodyValues" | "textBody" | "htmlBody" | "attachments"
+                if plain.is_some() =>
+            {
                 fields.insert(name);
                 body = true;
             }

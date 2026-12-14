@@ -17,6 +17,8 @@ mod registry;
 pub use catalog::{Authenticator, Identity, MethodContext, ReadGateway};
 pub use registry::{RunnerLease, Status};
 mod email_query;
+pub mod keyword_update;
+pub mod keyword_writer;
 mod mailbox;
 mod mailbox_query;
 mod metadata;

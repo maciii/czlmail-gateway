@@ -62,9 +62,10 @@ fn original_client_boots_and_reads_inbox_on_one_owned_app() {
     .unwrap();
     let mut sections = PlainSections::default();
     assert!(sections.insert("test_A-1", "boot-email", "1", "A\u{e9}\u{4e2d}Z".into()));
+    assert!(sections.insert("test_A-1", "boot-mixed", "1.1", "A\u{e9}\u{4e2d}Z".into()));
     app.install_offline_plain_sections(sections);
     let stages = corpus["wire"].as_array().unwrap();
-    assert_eq!(stages.len(), 7);
+    assert_eq!(stages.len(), 8);
     let mut inbox_id = String::new();
     let mut cursors = None;
     for (i, s) in stages.iter().enumerate() {
@@ -132,6 +133,27 @@ fn original_client_boots_and_reads_inbox_on_one_owned_app() {
             );
             assert_eq!(calls[2][1]["list"][0]["bodyValues"], json!({}));
         }
+        if i == 7 {
+            let calls = &body["methodResponses"];
+            let meta = &calls[0][1]["list"][0];
+            assert!(meta.get("bodyValues").is_none());
+            assert_eq!(meta["textBody"][0]["partId"], "1.1");
+            assert_eq!(meta["htmlBody"][0]["partId"], "1.2");
+            assert_eq!(meta["attachments"][0]["name"], "fixture.pdf");
+            assert_eq!(meta["attachments"][0]["size"], 58);
+            assert_eq!(
+                meta["attachments"][0]["cid"],
+                "fixture-part@example.invalid"
+            );
+            assert_eq!(
+                meta["bodyStructure"]["subParts"][0]["subParts"][1]["type"],
+                "text/html"
+            );
+            let values = &calls[1][1]["list"][0]["bodyValues"];
+            assert_eq!(values["1.1"]["value"], "A\u{e9}");
+            assert!(values.get("1.2").is_none());
+            assert!(values.get("2").is_none());
+        }
         if i == 5 {
             assert_eq!(body["methodResponses"][0][1]["ids"][0], "boot-email");
             assert_eq!(
@@ -156,7 +178,7 @@ fn original_client_boots_and_reads_inbox_on_one_owned_app() {
     let mut input = child.stdin.take().unwrap();
     input.write_all(b"advance\n").unwrap();
     let after: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
-    let post = &after[7];
+    let post = &after[8];
     let committed = paths.each_ref().map(|p| fs::read(p).unwrap());
     assert!(bytes[1] != committed[1]);
     let mut restarted = Application::open(

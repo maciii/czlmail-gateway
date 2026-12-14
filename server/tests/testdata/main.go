@@ -210,6 +210,10 @@ func main() {
 	}
 	mainDB(root, true)
 	seedIndex(root)
+	if len(os.Args) == 2 && os.Args[1] == "keyword-set-wire" {
+		keywordSetWire(root)
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "keywords" {
 		keywordCases(root)
 		return

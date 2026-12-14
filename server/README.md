@@ -455,3 +455,22 @@ memory on genuine closed Go-created stores. No listener, provider or
 production identity is installed. Full deployed Session capabilities,
 uploads, transport limits/middleware, push, MIME and real synchronization
 are not covered. The offline router is not ready to replace Go.
+
+### Keyword write boundary (no production route)
+
+The Rust keyword module handles the one-message, keyword-only sequence once
+a caller has resolved the account: read the Email state, enforce ifInState,
+require online readiness, look up the owned message, apply the sorted delta
+through an acknowledged worker, then reread the state. The Windows rehearsal
+provider is only a synthetic SQLite transaction; it does not stand in for
+a live mail provider. The Email/set rehearsal route is integration-test-only.
+
+For the legacy Go path, JMAP authentication, session account membership and
+upstream readiness precede the write. The IMAP worker resolves message IDs to
+mailbox UIDs, performs the provider's add/remove operations, captures returned
+MODSEQ, and serializes the corresponding index transaction. Existing change
+notifications follow the committed state. SQLite changes alone cannot prove a
+remote mutation succeeded. Production needs the trusted service ownership
+boundary, real acknowledgments/reconciliation, serialized writes and committed
+notifications. This slice does not cover moves or Gmail labels, create/destroy,
+multi-object batching, alias resolution or partial-provider failures.

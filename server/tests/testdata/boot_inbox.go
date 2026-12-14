@@ -30,7 +30,7 @@ const fixturePlain = "A\u00e9\u4e2dZ"
 type bootProvider struct{ fixture }
 
 func (p bootProvider) FetchSection(_ context.Context, email, section string, w io.Writer) error {
-	if email != "boot-email" || section != "1" {
+	if (email != "boot-email" || section != "1") && (email != "boot-mixed" || section != "1.1") {
 		panic("unexpected synthetic section")
 	}
 	_, err := io.WriteString(w, fixturePlain)
@@ -55,7 +55,13 @@ func bootInbox(root string) {
 			return err
 		}
 		e := model.IndexEmail{ID: "boot-email", ThreadID: "boot-thread", Size: 77, BodyStructure: fmt.Sprintf("{\"path\":\"1\",\"type\":\"text\",\"subtype\":\"plain\",\"params\":{\"charset\":\"UTF-8\"},\"encoding\":\"8bit\",\"size\":%d}", len(fixturePlain)), ReceivedAt: time.Date(2026, 12, 14, 10, 20, 30, 0, time.UTC)}
-		return tx.CreateEmail(&e, nil, "m1", 144, 1)
+		if err := tx.CreateEmail(&e, nil, "m1", 144, 1); err != nil {
+			return err
+		}
+		index := fmt.Sprintf("{\"path\":\"\",\"type\":\"multipart\",\"subtype\":\"mixed\",\"parts\":[{\"path\":\"1\",\"type\":\"multipart\",\"subtype\":\"alternative\",\"parts\":[{\"path\":\"1.1\",\"type\":\"text\",\"subtype\":\"plain\",\"params\":{\"charset\":\"utf-8\"},\"encoding\":\"8bit\",\"size\":%d},{\"path\":\"1.2\",\"type\":\"text\",\"subtype\":\"html\",\"params\":{\"charset\":\"utf-8\"},\"encoding\":\"8bit\",\"size\":44}]},{\"path\":\"2\",\"type\":\"application\",\"subtype\":\"pdf\",\"encoding\":\"base64\",\"size\":80,\"disposition\":\"attachment\",\"id\":\" <fixture-part@example.invalid> \",\"dispParams\":{\"filename\":\"fixture.pdf\"}}]}", len(fixturePlain))
+		mixed := model.IndexEmail{ID: "boot-mixed", ThreadID: "boot-mixed-thread", Size: 168, HasAttachment: true, BodyStructure: index,
+			ReceivedAt: time.Date(2025, 12, 14, 10, 20, 30, 0, time.UTC)}
+		return tx.CreateEmail(&mixed, nil, "m1", 146, 1)
 	})
 	check(err)
 	check(idx.Close())
@@ -143,6 +149,16 @@ func bootWire(root string, cursors map[string]string) []any {
 			"bodyProperties": []string{"partId", "blobId", "type", "charset", "size", "name", "subParts"}, "fetchTextBodyValues": fetch, "maxBodyValueBytes": cap}, id}
 	}
 	appendPost([]any{bodyGet(4, true, "truncated"), bodyGet(0, true, "whole"), bodyGet(0, false, "not-fetched")})
+	mixedGet := func(fetch bool, id string) any {
+		props := []string{"id", "hasAttachment", "textBody", "htmlBody", "attachments", "bodyStructure"}
+		if fetch {
+			props = append(props, "bodyValues")
+		}
+		return []any{"Email/get", map[string]any{"accountId": account, "ids": []string{"boot-mixed"}, "properties": props,
+			"bodyProperties":      []string{"name", "type", "partId", "blobId", "size", "cid", "disposition", "charset"},
+			"fetchTextBodyValues": fetch, "maxBodyValueBytes": 4}, id}
+	}
+	appendPost([]any{mixedGet(false, "mixed-metadata"), mixedGet(true, "mixed-plain")})
 	if cursors != nil {
 		delta := func(typ string) any {
 			return []any{typ + "/changes", map[string]any{"accountId": account, "sinceState": cursors[typ]}, typ}
