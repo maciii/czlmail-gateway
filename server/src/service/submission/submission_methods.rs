@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -250,18 +249,10 @@ impl Service {
         Ok(resp)
     }
 
-    /// EmailSubmission/set. Once a message went out, what follows (recording
-    /// it, filing it in Sent) must happen even when the client hangs up, so
-    /// the call runs as its own task.
-    pub(super) async fn submission_set(self: Arc<Self>, call: Call) -> Result<Value, CallError> {
-        let s = Arc::clone(&self);
-        self.tasks
-            .spawn(async move { s.submission_set_task(call).await })
-            .await
-            .map_err(CallError::internal)?
-    }
-
-    async fn submission_set_task(&self, call: Call) -> Result<Value, CallError> {
+    /// EmailSubmission/set. What follows a send (recording it, filing it in
+    /// Sent) still happens when the client hangs up: the JMAP server runs every
+    /// request to the end.
+    pub(super) async fn submission_set(&self, call: Call) -> Result<Value, CallError> {
         let a: SetArgs = call.decode()?;
         call.account(&a.account_id)?;
         check_limit(a.count())?;
