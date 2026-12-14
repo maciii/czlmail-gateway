@@ -1,4 +1,4 @@
-//! Port of pkg/gatewaytest/microsoft_test.go: Microsoft 365 / Outlook.com
+//! End to end: Microsoft 365 / Outlook.com
 //! upstreams through the OAuth flow against an oauthtest identity platform and
 //! fake IMAP servers. No Docker needed.
 

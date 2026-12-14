@@ -1223,7 +1223,7 @@ async fn go_fixture_sign_in() {
     })
     .await;
 
-    // The session cookie Go set.
+    // The session cookie stored in the fixture.
     let mut old = gw.client();
     old.jar.insert("gw_session".into(), SESSION.into());
     let r = old.get("/api/admin/me").await;
@@ -1260,7 +1260,7 @@ async fn go_fixture_sign_in() {
     assert_eq!(r.status, 200, "{}", r.raw);
 }
 
-/// The admin part of Go's initapp end-to-end test: setup, an app password for czlmail,
+/// End to end through the admin API: setup, an app password for czlmail,
 /// and Basic stops accepting it once revoked.
 #[tokio::test]
 async fn end_to_end_setup_app_password_session() {

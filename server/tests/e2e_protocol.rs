@@ -1,4 +1,4 @@
-//! Port of pkg/gatewaytest/protocol_test.go: the harness, the Session and the
+//! End to end: the harness, the Session and the
 //! no-upstream problem. Dovecot tests need docker-compose.test.yml.
 
 use std::sync::Arc;

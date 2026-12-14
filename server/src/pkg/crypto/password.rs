@@ -139,7 +139,7 @@ async fn derive(
 mod tests {
     use super::*;
 
-    // Written by the Go implementation: crypto.HashPassword("correct horse battery staple").
+    // Written by the former Go implementation for "correct horse battery staple".
     const GO_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$EqLCwr9VnHo3x1HRtO25Mg$TxuWpy1dgO6wn0yWOrDGd6z25xRaPimBjZ5TXBZsnlE";
 
     #[tokio::test]

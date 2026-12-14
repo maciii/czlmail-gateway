@@ -1,4 +1,4 @@
-//! Port of pkg/gatewaytest/sync_race_test.go. No Docker needed (gmailtest as a
+//! End to end: a sync round racing an external move. No Docker needed (gmailtest as a
 //! plain IMAP server).
 
 use std::sync::Arc;

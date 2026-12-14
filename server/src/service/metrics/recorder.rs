@@ -325,7 +325,7 @@ pub(crate) fn truncate_hour(t: DateTime<Utc>) -> DateTime<Utc> {
     t.duration_trunc(TimeDelta::hours(1)).unwrap_or(t)
 }
 
-/// A time as the Go gateway's SQLite driver writes it
+/// A time in the stored form (the Go-era SQLite driver's)
 /// ("2006-01-02 15:04:05.999999999-07:00", UTC): rows are compared as text.
 pub(crate) fn gorm_time(t: DateTime<Utc>) -> String {
     let mut out = t.format("%Y-%m-%d %H:%M:%S").to_string();
@@ -339,7 +339,7 @@ pub(crate) fn gorm_time(t: DateTime<Utc>) -> String {
     out
 }
 
-/// Reads a time in any of the layouts the Go SQLite driver accepts.
+/// Reads a time in any of the stored layouts.
 pub(crate) fn parse_gorm_time(s: &str) -> Option<DateTime<Utc>> {
     let s = s.trim();
     for layout in ["%Y-%m-%d %H:%M:%S%.f%:z", "%Y-%m-%dT%H:%M:%S%.f%:z"] {

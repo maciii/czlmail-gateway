@@ -85,9 +85,9 @@ async fn test_session_state_follows_upstream_status() {
     assert_eq!(v["sessionState"], changed);
 }
 
-/// The Session state is the same hash Go computes for the same Session, so a
-/// client keeps its cache across the switch. The value was computed by the Go
-/// implementation for this exact input.
+/// The Session state is the same hash earlier versions computed for the same Session,
+/// so a client keeps its cache across an upgrade. The value was computed by the former
+/// Go implementation for this exact input.
 #[tokio::test]
 async fn test_session_state_matches_go() {
     let e = new_env(Duration::ZERO);

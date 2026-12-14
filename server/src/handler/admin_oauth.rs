@@ -270,7 +270,7 @@ pub async fn oauth_callback(
 /// The public form of a callback failure.
 fn callback_error(ctx: &Ctx, err: &ServiceError) -> ApiError {
     match err {
-        // Go matches only its error table here, which has no rate-limit entry.
+        // A rate limit has no public form here: it answers as an internal error.
         ServiceError::RateLimited(_) => None,
         _ => err.api_error(),
     }
@@ -297,8 +297,8 @@ fn admin_consent_callback(ctx: &Ctx, res: Result<(), ServiceError>) -> Response 
     }
 }
 
-/// A 302 to /admin/mailboxes/ with the query `q` (keys sorted), answered the way Go's
-/// `http.Redirect` answers a GET.
+/// A 302 to /admin/mailboxes/ with the query `q` (keys sorted): the Location and a short
+/// HTML body linking to it.
 fn redirect(q: &[(&str, String)]) -> Response {
     let mut pairs = q.to_vec();
     pairs.sort_by(|a, b| a.0.cmp(b.0));

@@ -19,27 +19,63 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/woodchen-ink/czlmail-gateway
+  CARGO_TERM_COLOR: always
 
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      # Installs the toolchain pinned in server/rust-toolchain.toml (with clippy and rustfmt).
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
         with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
-      - run: go vet ./...
+          workspaces: server
+          shared-key: lint
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      # The image is cross-compiled with Zig; aws-lc-sys would need its own toolchain.
+      - name: No aws-lc in the dependency tree
+        run: "! grep -q '^name = \"aws-lc' Cargo.lock"
+
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+          shared-key: test
+      # The admin web export (web/out): tests/binary_smoke.rs serves it from the real
+      # binary and handler::admin_web's real-export test reads it.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the admin web
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
       # Dovecot (full and fallback tiers) and Mailpit from docker-compose.test.yml.
       # Compose rather than service containers: services start before checkout and
       # cannot mount the repo's test configs.
       - name: Start test servers
+        working-directory: .
         run: |
           docker compose -f docker-compose.test.yml up -d
           for port in 1143 1144 1025 8025; do
             timeout 60 bash -c "until (echo > /dev/tcp/127.0.0.1/$port) 2>/dev/null; do sleep 1; done"
           done
-      - run: go test -race ./...
+      - run: cargo test --locked
         env:
           GATEWAY_TEST_IMAP_ADDR: 127.0.0.1:1143
           GATEWAY_TEST_IMAP_BASIC_ADDR: 127.0.0.1:1144
@@ -47,6 +83,7 @@ jobs:
           GATEWAY_TEST_MAILPIT_URL: http://127.0.0.1:8025
       - name: Test server logs
         if: failure()
+        working-directory: .
         run: docker compose -f docker-compose.test.yml logs
 
   web:
@@ -68,7 +105,7 @@ jobs:
       - run: npm run build
 
   image:
-    needs: [test, web]
+    needs: [lint, test, web]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -113,6 +150,8 @@ jobs:
           echo "push=$push" >> "$GITHUB_OUTPUT"
           echo "release=$release" >> "$GITHUB_OUTPUT"
 
+      # The gateway is cross-compiled on the runner; QEMU only runs the final stage's
+      # `apk add` for arm64.
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
 
@@ -138,8 +177,10 @@ jobs:
             org.opencontainers.image.version=${{ steps.meta.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=AGPL-3.0-only
-          cache-from: type=gha,scope=gateway
-          cache-to: type=gha,scope=gateway,mode=max
+          # Layers only; the cargo registry and target/ live in BuildKit cache mounts,
+          # which the gha cache does not carry between runs.
+          cache-from: type=gha,scope=gateway-rust
+          cache-to: type=gha,scope=gateway-rust,mode=max
 
   release:
     needs: image

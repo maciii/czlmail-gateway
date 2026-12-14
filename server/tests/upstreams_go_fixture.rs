@@ -2,7 +2,7 @@
 //! passwords and proxy secrets decrypt into an `upstream::Config`, the Session and
 //! the overview list them.
 //!
-//! `testdata/go_upstreams.sqlite` was written by the Go service code (setup, settings
+//! `testdata/go_upstreams.sqlite` was written by the former Go implementation (setup, settings
 //! with a default proxy and its password, `Upstreams.CreateIMAP` twice: one with SMTP
 //! and a custom proxy, one following the default) with master key 32 × 0x09.
 
@@ -122,7 +122,7 @@ async fn go_upstreams_build_config() {
     assert_eq!(info["status"], "syncing");
     assert_eq!(info["code"], CODE_UPSTREAM_SYNCING);
 
-    // The upstream service reads and writes Go's rows.
+    // The upstream service reads and writes the fixture's rows.
     let ups = Upstreams::new(db.clone(), ring, settings, mgr.clone());
     let owner: User = sqlx::query_as("SELECT * FROM users WHERE public_id = ?")
         .bind(OWNER)

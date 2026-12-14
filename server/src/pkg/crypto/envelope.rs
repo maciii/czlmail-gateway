@@ -271,7 +271,7 @@ mod tests {
         assert!(k.seal("", ROW, b"").is_err());
     }
 
-    // Vectors written by the Go implementation (pkg/crypto) with these exact inputs.
+    // Vectors written by the former Go implementation with these exact inputs.
     #[test]
     fn go_hkdf_vectors() {
         let cases = [

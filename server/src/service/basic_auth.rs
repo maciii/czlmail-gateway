@@ -300,8 +300,8 @@ fn forget(cache: &Mutex<Cache>, ev: &UserInvalidation) {
     });
 }
 
-/// The username and password of an `Authorization: Basic` header, as Go's
-/// `Request.BasicAuth` reads it.
+/// The username and password of an `Authorization: Basic` header (scheme in any
+/// case, split at the first colon).
 fn basic_auth(req: &http::request::Parts) -> Option<(String, String)> {
     const PREFIX: &str = "Basic ";
     let auth = req
@@ -320,7 +320,7 @@ fn basic_auth(req: &http::request::Parts) -> Option<(String, String)> {
 }
 
 /// Serves JMAP: names the app password a request used so push subscriptions can be
-/// tied to it. Database failures answer 401, as in the Go gateway.
+/// tied to it. Database failures answer 401.
 impl Authenticator for BasicAuthenticator {
     fn authenticate<'a>(
         &'a self,

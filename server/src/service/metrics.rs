@@ -35,7 +35,7 @@ mod tests {
     use super::recorder::{gorm_time, truncate_hour};
     use super::*;
 
-    /// The table as GORM creates it from model.UpstreamMetricHour.
+    /// The table as earlier versions (GORM) created it.
     const DDL: [&str; 2] = [
         "CREATE TABLE `upstream_metric_hours` (`account_id` text,`hour` datetime,`requests` integer NOT NULL DEFAULT 0,`rate_limited` integer NOT NULL DEFAULT 0,`push_count` integer NOT NULL DEFAULT 0,`push_buckets` text NOT NULL DEFAULT \"\",PRIMARY KEY (`account_id`,`hour`))",
         "CREATE INDEX `idx_upstream_metric_hours_hour` ON `upstream_metric_hours`(`hour`)",
@@ -55,7 +55,7 @@ mod tests {
         (r, db, dir)
     }
 
-    /// Inserts a row the way Go's db.Create does.
+    /// Inserts a row with the time in the stored form.
     async fn create(
         db: &SqlitePool,
         account: &str,
@@ -154,7 +154,7 @@ mod tests {
         r.forget("a2").await.unwrap();
         assert_eq!(count_rows(&db).await, 1, "rows after forget");
 
-        // Stored the way the Go gateway stores it.
+        // Stored in the form existing databases hold.
         let (hour, buckets): (String, String) =
             sqlx::query_as("SELECT hour, push_buckets FROM upstream_metric_hours")
                 .fetch_one(&db)

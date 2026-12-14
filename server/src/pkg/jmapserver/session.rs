@@ -211,7 +211,7 @@ pub(crate) async fn session(State(s): State<Arc<Server>>, req: Request) -> Respo
     r
 }
 
-/// A JSON response as Go's writeJSON writes it: not HTML-escaped (keeps "&"
+/// A JSON response: not HTML-escaped (keeps "&"
 /// readable in the URL templates), newline-terminated.
 pub(crate) fn json_response(status: StatusCode, v: &impl Serialize) -> Response {
     let mut body = match serde_json::to_vec(v) {

@@ -36,7 +36,7 @@ const SUBMISSION_PROPERTIES: &[&str] = &[
     "mdnBlobIds",
 ];
 
-/// RFC 3339 in UTC without fraction, as Go's time.RFC3339 formats it.
+/// RFC 3339 in UTC without fraction.
 fn rfc3339(t: &GoTime) -> String {
     t.0.to_rfc3339_opts(SecondsFormat::Secs, true)
 }

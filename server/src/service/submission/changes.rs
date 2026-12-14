@@ -198,7 +198,7 @@ impl ChangeLog {
     }
 }
 
-/// strconv.ParseInt base 10: optional sign, digits only.
+/// A base-10 i64: optional sign, digits only.
 fn parse_go_int(s: &str) -> Option<i64> {
     let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {

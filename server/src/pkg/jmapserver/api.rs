@@ -216,7 +216,7 @@ impl Server {
         }
         let created_ids = if had_created {
             let m = created.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            // Go's omitempty drops an empty map.
+            // An empty map is left out.
             (!m.is_empty()).then_some(m)
         } else {
             None

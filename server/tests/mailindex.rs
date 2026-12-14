@@ -1,4 +1,4 @@
-//! Ported from Go service/mailindex/mailindex_test.go.
+//! The mail index store: states, changes, emails, mailboxes and threads.
 
 use chrono::{Duration, TimeZone, Utc};
 use czlmail_gateway::service::mailindex::{

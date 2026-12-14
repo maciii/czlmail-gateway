@@ -42,7 +42,7 @@ pub async fn czlmail_config(State(h): State<CzlmailConfig>) -> Response {
     };
     // Serializing plain strings and numbers cannot fail.
     let mut body = serde_json::to_string(&view).unwrap_or_default();
-    // Like Go's json.Encoder: HTML characters escaped, newline at the end.
+    // HTML characters escaped, newline at the end.
     body = body
         .replace('<', "\\u003c")
         .replace('>', "\\u003e")

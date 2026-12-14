@@ -271,7 +271,7 @@ pub(super) fn nstring(s: &str) -> String {
     format!("\"{s}\"")
 }
 
-/// Go's %q for error texts.
+/// A quoted, escaped string for error texts.
 pub(super) fn go_quote(s: &str) -> String {
     format!("{s:?}")
 }
@@ -300,7 +300,7 @@ fn parse_num(s: &str) -> Result<u32, CmdError> {
     if s == "*" {
         return Ok(0);
     }
-    // Go's ParseUint accepts digits only.
+    // Digits only: no sign.
     match s.parse::<u32>() {
         Ok(n) if n != 0 && s.bytes().all(|b| b.is_ascii_digit()) => Ok(n),
         _ => Err(bad(format!("bad number {}", go_quote(s)))),

@@ -1,4 +1,4 @@
-//! Port of pkg/gatewaytest/mail_test.go: czlmail's reads and writes against a
+//! End to end: czlmail's reads and writes against a
 //! Dovecot upstream, external changes, mailboxes, import and push. Needs
 //! docker-compose.test.yml.
 

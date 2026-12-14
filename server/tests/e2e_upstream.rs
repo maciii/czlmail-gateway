@@ -1,4 +1,4 @@
-//! Port of pkg/gatewaytest/upstream_test.go: upstream lifecycle through the admin
+//! End to end: upstream lifecycle through the admin
 //! API, the Session's upstream capability, push, and a proxy outage. Needs
 //! docker-compose.test.yml.
 

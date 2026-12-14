@@ -179,7 +179,7 @@ pub struct IndexMembership {
     pub mod_seq: u64,
 }
 
-// Column readers: NULL reads as the zero value, as GORM scans it.
+// Column readers: NULL reads as the zero value.
 
 pub(crate) fn text(row: &SqliteRow, col: &str) -> Result<String, sqlx::Error> {
     Ok(row.try_get::<Option<String>, _>(col)?.unwrap_or_default())
@@ -248,7 +248,7 @@ impl IndexMeta {
         })
     }
 
-    /// Writes every column of the row (GORM Save).
+    /// Writes every column of the row.
     pub(crate) async fn save(&self, db: &mut SqliteConnection) -> Result<(), sqlx::Error> {
         let res = sqlx::query(
             "UPDATE index_meta SET generation = ?, seq = ?, mailbox_seq = ?, email_seq = ?, thread_seq = ?, \
@@ -362,7 +362,7 @@ impl IndexMailbox {
         Ok(())
     }
 
-    /// Writes every column of the row, inserting it when missing (GORM Save).
+    /// Writes every column of the row, inserting it when missing.
     pub(crate) async fn save(&self, db: &mut SqliteConnection) -> Result<(), sqlx::Error> {
         let sql = format!("UPDATE mailboxes SET {MAILBOX_SET} WHERE id = ?");
         let res = self
@@ -460,7 +460,7 @@ impl IndexEmail {
         Ok(())
     }
 
-    /// Writes every column of the row with id `id` (GORM Select("*").Updates).
+    /// Writes every column of the row with id `id`.
     pub(crate) async fn update_all(
         &self,
         db: &mut SqliteConnection,

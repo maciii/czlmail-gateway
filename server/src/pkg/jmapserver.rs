@@ -324,13 +324,13 @@ impl Server {
 }
 
 fn core_capability() -> Result<Box<RawValue>, serde_json::Error> {
-    // Keys in sorted order, as Go marshals a map.
+    // Keys in sorted order.
     RawValue::from_string(format!(
         r#"{{"collationAlgorithms":["i;ascii-numeric","i;ascii-casemap","i;unicode-casemap"],"maxCallsInRequest":{MAX_CALLS_IN_REQUEST},"maxConcurrentRequests":{MAX_CONCURRENT_REQUESTS},"maxConcurrentUpload":{MAX_CONCURRENT_UPLOAD},"maxObjectsInGet":{MAX_OBJECTS_IN_GET},"maxObjectsInSet":{MAX_OBJECTS_IN_SET},"maxSizeRequest":{MAX_SIZE_REQUEST},"maxSizeUpload":{MAX_SIZE_UPLOAD}}}"#
     ))
 }
 
-/// Marshals like Go's encoding/json: serde_json's compact output with <, >, &,
+/// Marshals as serde_json's compact output with <, >, &,
 /// U+2028 and U+2029 escaped. Those characters only occur inside strings, so a
 /// replacement on the output is exact. Session states and push size budgets
 /// depend on these bytes.

@@ -40,7 +40,7 @@ pub(crate) fn parse_email_filter_value(v: &Value) -> Result<Option<EmailFilter>,
     parse_filter_node(v, 1).map(Some)
 }
 
-/// A JSON string as Go decodes it into a string: null leaves it empty.
+/// A JSON string field: null reads as empty.
 fn go_string(v: &Value) -> Option<String> {
     match v {
         Value::Null => Some(String::new()),

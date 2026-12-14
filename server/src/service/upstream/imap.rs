@@ -6,7 +6,7 @@
 //! with their own sign-in and [`Dialect`].
 
 /// Runs `$body` (an expression using `$c: &mut imapc::Client`; `?` ends the
-/// body) on a work connection of upstream `$u`, like Go's `withConn`.
+/// body) on a work connection of upstream `$u`.
 macro_rules! with_conn {
     ($u:expr, $c:ident, $body:expr) => {{
         let u = $u;

@@ -60,7 +60,7 @@ pub struct SyncProgress {
     pub total: i64,
 }
 
-/// The last failure talking to an upstream (Go `UpstreamError`). `msg` is the
+/// The last failure talking to an upstream. `msg` is the
 /// gateway's own English identifier, never the upstream server's reply.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpstreamFailure {

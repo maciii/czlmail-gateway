@@ -1,5 +1,5 @@
-//! czlmail-gateway: self-hosted JMAP gateway. Module layout mirrors the Go
-//! packages this crate was ported from; `main.rs` only assembles.
+//! czlmail-gateway: self-hosted JMAP gateway. The library holds every layer (config,
+//! database, handlers, services, shared `pkg` libraries); `main.rs` only assembles.
 pub mod config;
 pub mod cron;
 pub mod database;

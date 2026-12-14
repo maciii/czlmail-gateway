@@ -126,6 +126,6 @@ fn test_gm_hex_and_identity_id() {
     assert_eq!(gm_hex("oid:255"), "");
     assert_eq!(gm_hex("255"), "");
     let a = identity_id(" Alias@Example.test ");
-    // The value Go's base32.StdEncoding gives, so ids survive the port.
+    // Standard base32, so ids stored by earlier versions stay valid.
     assert_eq!(a, "i4hs35svb3mxrnia6h3d7");
 }

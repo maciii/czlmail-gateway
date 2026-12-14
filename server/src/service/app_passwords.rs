@@ -17,7 +17,7 @@ const B32_ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 /// `chars` random lower-case base32 characters (a multiple of 8).
 pub(crate) fn random_b32(chars: usize) -> String {
     let mut b = vec![0u8; chars * 5 / 8];
-    // A failing OS random source leaves zeros, as Go ignores the error too.
+    // A failing OS random source leaves zeros; it does not fail on supported platforms.
     let _ = getrandom::fill(&mut b);
     b32_encode(&b)
 }

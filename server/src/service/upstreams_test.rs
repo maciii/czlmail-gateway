@@ -219,7 +219,7 @@ fn split(addr: &str) -> (String, i64) {
     (h.to_owned(), p.parse().unwrap())
 }
 
-/// Go's `gatewaytest.IMAPUpstreamBody`.
+/// The upstream input for an IMAP test user.
 fn imap_input(u: &imaptest::User) -> UpstreamInput {
     let (host, port) = split(&u.server.addr);
     let smtp = std::env::var("GATEWAY_TEST_SMTP_ADDR")

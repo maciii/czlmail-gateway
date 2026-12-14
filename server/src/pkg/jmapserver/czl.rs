@@ -77,8 +77,8 @@ pub struct UpstreamError {
     pub code: i64,
 }
 
-/// Formats a time as Go's encoding/json does (RFC 3339 with nanoseconds,
-/// trailing zeros trimmed), so the Session state hashes the same bytes.
+/// Formats a time as RFC 3339 with nanoseconds, trailing zeros trimmed, so the
+/// Session state hashes the same bytes as in earlier versions.
 pub(crate) fn go_time(t: &DateTime<Utc>) -> String {
     let mut s = t.format("%Y-%m-%dT%H:%M:%S").to_string();
     let nanos = t.nanosecond() % 1_000_000_000;

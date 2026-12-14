@@ -129,7 +129,7 @@ fn new_row(account_id: &str, source: &str, email: &str, public_id: String) -> Id
     }
 }
 
-/// Inserts a new row or writes every column of an existing one (GORM Save).
+/// Inserts a new row or writes every column of an existing one.
 async fn save(tx: &mut SqliteConnection, row: &mut Identity) -> Result<(), sqlx::Error> {
     let now = GoTime::now();
     row.updated_at = Some(now);

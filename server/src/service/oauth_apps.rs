@@ -161,7 +161,7 @@ impl OAuth {
             row.created_at = Some(now);
         }
         row.updated_at = Some(now);
-        // created_at is kept on conflict, as GORM's UpdateAll leaves it.
+        // created_at is kept on conflict.
         sqlx::query(
             "INSERT INTO oauth_apps (provider, client_id, client_secret_sealed, tenant, secret_expires_at, updated_by, created_at, updated_at) \
              VALUES (?, ?, ?, ?, ?, ?, ?, ?) \

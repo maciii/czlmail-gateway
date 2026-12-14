@@ -263,8 +263,8 @@ fn chrono_duration(d: Duration) -> chrono::Duration {
     chrono::Duration::from_std(d).unwrap_or(chrono::Duration::MAX)
 }
 
-/// Encodes like Go's encoding/json (HTML characters escaped), so stored
-/// values match what the Go gateway wrote.
+/// Encodes JSON with HTML characters escaped, so stored values match what
+/// earlier versions (the Go gateway) wrote.
 fn go_json(v: &impl serde::Serialize) -> String {
     let s = serde_json::to_string(v).unwrap_or_default();
     let mut out = String::with_capacity(s.len());

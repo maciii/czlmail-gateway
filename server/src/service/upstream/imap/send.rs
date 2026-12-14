@@ -157,7 +157,7 @@ impl SmtpClient {
     }
 
     /// Sends a command and expects a reply code starting with `expect` (one
-    /// or two digits, as net/textproto checks them).
+    /// or two digits).
     async fn cmd(&mut self, expect: u16, line: &str) -> Result<(u16, String), SmtpError> {
         self.write_line(line).await?;
         let (code, msg) = self.read_reply().await?;
@@ -308,7 +308,7 @@ impl SmtpClient {
     }
 }
 
-/// net/textproto's expectCode: 25 accepts 250-259, 2 any 2xx.
+/// Whether `code` starts with `expect`: 25 accepts 250-259, 2 any 2xx.
 fn code_matches(code: u16, expect: u16) -> bool {
     match expect {
         0 => true,

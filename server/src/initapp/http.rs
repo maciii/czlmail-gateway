@@ -1,4 +1,4 @@
-//! The HTTP/1.1 server loop with Go's `net/http` timeouts: 10 s to read a request's
+//! The HTTP/1.1 server loop with these timeouts: 10 s to read a request's
 //! header (from the connection's start, then from the first byte of each next
 //! request), 120 s idle between requests on a kept-alive connection, and no read or
 //! write timeout while a request is being served, so EventSource streams stay open
@@ -68,7 +68,7 @@ where
             res = listener.accept() => match res {
                 Ok(c) => c,
                 Err(e) => {
-                    // Out of file descriptors and the like: retry like Go's Serve,
+                    // Out of file descriptors and the like: retry the accept,
                     // backing off up to a second.
                     backoff = (backoff * 2).clamp(Duration::from_millis(5), Duration::from_secs(1));
                     tracing::error!(err = %e, "http: accept error; retrying");
@@ -126,14 +126,14 @@ where
     let mut builder = http1::Builder::new();
     builder
         .timer(TokioTimer::new())
-        // TimeoutIo applies Go's header and idle timeouts; hyper's own header timer
+        // TimeoutIo applies the header and idle timeouts; hyper's own header timer
         // also runs while a kept-alive connection waits, which would cut it at 10 s.
         .header_read_timeout(None)
         .keep_alive(true);
     let conn = builder.serve_connection(io, handler);
     tokio::pin!(conn);
     tokio::select! {
-        // Errors are clients going away or timing out; Go does not log them either.
+        // Errors are clients going away or timing out; they are not logged.
         _ = conn.as_mut() => {}
         () = closing.cancelled() => {
             conn.as_mut().graceful_shutdown();

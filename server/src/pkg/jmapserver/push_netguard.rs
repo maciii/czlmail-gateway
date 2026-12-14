@@ -89,7 +89,7 @@ pub(crate) fn public_addr(ip: IpAddr) -> bool {
     }
 }
 
-/// The parts of a URL the push checks need, split as Go's net/url does.
+/// The parts of a URL the push checks need.
 struct UrlParts<'a> {
     scheme: String,
     opaque: bool,

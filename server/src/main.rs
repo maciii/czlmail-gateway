@@ -61,7 +61,7 @@ async fn serve() -> anyhow::Result<()> {
 }
 
 /// Cancels `token` on Ctrl-C or SIGTERM (on Windows: Ctrl-C, Ctrl-Break, closing the
-/// console or shutting down, which Go reports as os.Interrupt and SIGTERM).
+/// console or shutting down).
 async fn shutdown_signal(token: CancellationToken) {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;

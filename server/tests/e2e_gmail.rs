@@ -1,4 +1,4 @@
-//! Port of pkg/gatewaytest/gmail_test.go: Gmail upstreams against the fake
+//! End to end: Gmail upstreams against the fake
 //! Gmail IMAP server, the fake Gmail API and the fake OAuth provider. No Docker
 //! needed.
 

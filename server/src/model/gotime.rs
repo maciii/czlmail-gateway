@@ -6,34 +6,34 @@ use sqlx::error::BoxDynError;
 use sqlx::sqlite::{SqliteArgumentsBuffer, SqliteTypeInfo, SqliteValueRef};
 use sqlx::{Decode, Encode, Sqlite, Type};
 
-/// A timestamp stored the way the Go gateway's SQLite driver writes `time.Time`:
+/// A timestamp in the text form existing databases hold (the Go-era SQLite driver's):
 /// `2006-01-02 15:04:05.999999999-07:00` (fraction without trailing zeros, numeric
 /// offset). Columns are compared as text (`created_at < ?`), so every time written or
 /// bound must use this exact form; bind [`GoTime`], never a bare chrono value.
 ///
-/// Values are UTC inside; values Go wrote with another offset are converted on read.
+/// Values are UTC inside; values stored with another offset are converted on read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GoTime(pub DateTime<Utc>);
 
 impl GoTime {
-    /// Go's zero `time.Time` (0001-01-01 00:00:00 UTC), stored for time columns that
+    /// The zero time (0001-01-01 00:00:00 UTC), stored for time columns that
     /// were never set.
     pub fn zero() -> Self {
         // -62135596800 is 0001-01-01T00:00:00Z, always in chrono's range.
         Self(DateTime::from_timestamp(-62_135_596_800, 0).unwrap_or(DateTime::<Utc>::MIN_UTC))
     }
 
-    /// The current time in UTC, as GORM's `NowFunc` returns it.
+    /// The current time in UTC.
     pub fn now() -> Self {
         Self(Utc::now())
     }
 
-    /// Whether this is Go's zero time.
+    /// Whether this is the zero time.
     pub fn is_zero(&self) -> bool {
         *self == Self::zero()
     }
 
-    /// Parses any form the Go driver accepts: with or without `T`, fraction and offset
+    /// Parses any form stored rows may hold: with or without `T`, fraction and offset
     /// (no offset means UTC), or a bare date.
     pub fn parse(s: &str) -> Option<Self> {
         const WITH_OFFSET: [&str; 4] = [

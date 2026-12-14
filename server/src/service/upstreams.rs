@@ -574,7 +574,7 @@ pub(super) async fn default_name(
     Ok(if n > 0 { labelled } else { address.to_owned() })
 }
 
-/// A new upstream row with Go's zero values, and the column defaults GORM fills in
+/// A new upstream row with zero values, and the column defaults the schema fills in
 /// for the zero ones (status syncing, proxy follow, sent copy auto).
 pub(crate) fn blank_upstream(public_id: String, user_id: i64, kind: String) -> Upstream {
     Upstream {
@@ -664,7 +664,7 @@ async fn insert_upstream(tx: &mut SqliteConnection, up: &Upstream) -> Result<i64
     Ok(id)
 }
 
-/// Writes every column of an existing row (GORM `Save`).
+/// Writes every column of an existing row.
 async fn save_upstream(db: &SqlitePool, up: &Upstream) -> Result<(), Error> {
     let sets: Vec<String> = COLUMNS
         .split(',')

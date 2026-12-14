@@ -55,7 +55,7 @@ pub const STAGE_MAIL: &str = "mail";
 pub const STAGE_RCPT: &str = "rcpt";
 pub const STAGE_DATA: &str = "data";
 
-/// An SMTP reply other than the expected one (Go `textproto.Error`).
+/// An SMTP reply other than the expected one.
 #[derive(Clone, Debug, Default, PartialEq, Eq, thiserror::Error)]
 #[error("{code} {msg}")]
 pub struct SmtpReply {
