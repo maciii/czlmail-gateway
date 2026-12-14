@@ -6,3 +6,9 @@ pub mod protocol;
 
 #[cfg(feature = "offline-protocol")]
 pub mod startup;
+
+#[cfg(feature = "offline-protocol")]
+pub mod legacy_boot;
+
+#[cfg(feature = "offline-protocol")]
+pub mod admin_web;

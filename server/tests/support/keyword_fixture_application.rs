@@ -3,8 +3,12 @@
 //! Intentionally supports one explicit Email/set call per request and never
 //! installs a listener, credentials, provider, app feature, or public route.
 use super::{ACCOUNT, Fixture};
-use czlmail_gateway::protocol::{AppPasswords, Application, Authenticator, DetachedKeywordMount, Identity, RunnerLease, Status};
+use czlmail_gateway::protocol::{AppPasswords, Authenticator, DetachedKeywordMount, DetachedMailboxMount, Identity, RunnerLease, Status};
 use czlmail_gateway::protocol::{keyword_update::KeywordWorkerError, keyword_writer::{KeywordRecoveryBackend, ScopedKeywordOwner}};
+use czlmail_gateway::{admin_web::AdminWeb,legacy_boot::{DetachedSnapshot, ExistingGateway}};
+use czlmail_gateway::protocol::{AdminSession, AdminSessionPort};
+use std::collections::BTreeMap;
+use czlmail_gateway::protocol::mailbox_set::OwnedMailboxPort;
 use http::{Method, Request, Response, StatusCode, header};
 use serde_json::{Value, json};
 
@@ -21,22 +25,30 @@ impl Authenticator for FixtureIdentity {
     }
 }
 
+struct FixtureAdmin;
+impl AdminSessionPort for FixtureAdmin {
+    fn resolve(&self, _: &Request<Vec<u8>>) -> AdminSession {
+        AdminSession::VerifiedUser(OWNER.into())
+    }
+}
+
 pub(super) struct FixtureApplication<'a, 'owner> {
     store: &'a Fixture<'owner>,
-    views: Application<FixtureIdentity>,
+    views: ExistingGateway<FixtureIdentity>,
     lease: RunnerLease,
 }
 impl<'a, 'owner> FixtureApplication<'a, 'owner> {
     pub(super) fn new(store: &'a Fixture<'owner>) -> Self {
         assert!(store.scope(OWNER, ACCOUNT).expect("fixture scope"));
-        let mut views = Application::open(
-            &store.root,
-            "https://local.invalid",
-            "keyword-fixture",
-            FixtureIdentity,
-        )
-        .expect("owned fixture read application");
-        let lease = views
+        let copy = DetachedSnapshot::claim_closed_copy(&store.root).expect("closed Go fixture");
+        let public = BTreeMap::from([("GATEWAY_BASE_URL".into(), "https://local.invalid".into())]);
+        let mut views = ExistingGateway::open_copy(copy, &public, "keyword-fixture", FixtureIdentity)
+            .expect("owned fixture read application");
+        views.application().install_detached_admin_reads(FixtureAdmin);
+        views.mount_legacy_admin_assets(AdminWeb::from_audited_export(BTreeMap::from([
+            ("index.html".into(), b"synthetic admin asset".to_vec()),
+        ])).unwrap());
+        let lease = views.application()
             .admit_runner(
                 ACCOUNT,
                 Status {
@@ -133,7 +145,7 @@ impl<'a, 'owner> FixtureApplication<'a, 'owner> {
         let request = Request::post("/jmap/api")
             .body(serde_json::to_vec(&envelope).unwrap()).unwrap();
         let response = if armed {
-            self.views.route_in_detached_keyword_rehearsal(request, mount)
+            self.views.route_detached(request, mount)
         } else {
             self.views.route(request)
         }.unwrap();
@@ -144,11 +156,59 @@ impl<'a, 'owner> FixtureApplication<'a, 'owner> {
     pub(super) fn real_dispatch_repair<B: KeywordRecoveryBackend>(
         &self, mount: &DetachedKeywordMount<B>,
     ) -> Result<bool, KeywordWorkerError> {
-        self.views.repair_detached_keywords(mount)
+        self.views.repair_detached(mount)
     }
 
     pub(super) fn retire(&mut self) {
-        self.views.retire_runner(ACCOUNT)
+        self.views.application().retire_runner(ACCOUNT)
+    }
+
+    pub(super) fn detached_mailboxes<B: OwnedMailboxPort>(
+        &self, backend: B,
+    ) -> DetachedMailboxMount<B> {
+        DetachedMailboxMount::new(OWNER.into(), ACCOUNT.into(), self.lease.clone(), backend)
+    }
+
+    pub(super) fn real_dispatch_mailboxes<B: OwnedMailboxPort>(
+        &self, args: Value, mount: &DetachedMailboxMount<B>,
+    ) -> Value {
+        let envelope = json!({"using":[CORE,MAIL],"createdIds":{},
+            "methodCalls":[["Mailbox/set",args,"folders"]]});
+        let request = Request::post("/jmap/api").body(serde_json::to_vec(&envelope).unwrap()).unwrap();
+        let response = self.views.route_detached_mailboxes(request, mount).unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        serde_json::from_slice(response.body()).unwrap()
+    }
+
+    pub(super) fn read_mailbox(&self, id: &str) -> Value {
+        let envelope = json!({"using":[CORE,MAIL],
+            "methodCalls":[["Mailbox/get",{"accountId":ACCOUNT,"ids":[id],
+                "properties":["id","name","parentId"]},"view"]]});
+        let request = Request::post("/jmap/api").body(serde_json::to_vec(&envelope).unwrap()).unwrap();
+        let response = self.views.route(request).unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let response: Value = serde_json::from_slice(response.body()).unwrap();
+        assert_eq!(response["methodResponses"][0][0], "Mailbox/get");
+        response["methodResponses"][0][1]["list"][0].clone()
+    }
+
+    pub(super) fn check_admin_startup(&self) {
+        let get = |path| self.views.route(Request::get(path).body(Vec::new()).unwrap()).unwrap();
+        let entry = get("/");
+        assert_eq!(entry.status(), StatusCode::FOUND);
+        assert_eq!(entry.headers()[header::LOCATION], "/admin/");
+        assert_eq!(get("/admin/").body().as_slice(), b"synthetic admin asset");
+        let setup: Value = serde_json::from_slice(get("/api/admin/setup").body()).unwrap();
+        assert_eq!(setup["data"]["required"], false);
+        assert_eq!(setup["data"]["registrationOpen"], false);
+        let settings: Value = serde_json::from_slice(get("/api/admin/settings").body()).unwrap();
+        assert_eq!(settings["data"].as_array().unwrap().len(), 4);
+        assert_eq!(settings["data"][3], json!({"key":"proxy.default_password","kind":"secret",
+            "value":"","default":""}));
+    }
+
+    pub(super) fn close(self) {
+        let _ = self.views.close();
     }
 
     pub(super) fn email_view(&self) -> Value {

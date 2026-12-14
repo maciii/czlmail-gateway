@@ -9,6 +9,7 @@ use czlmail_gateway::protocol::keyword_update::{
 };
 use czlmail_gateway::protocol::keyword_writer::{KeywordBackend, KeywordWriter, Located, ObservedKeywords, Placement, ScopedKeywordOwner, StoreMode};
 use czlmail_gateway::protocol::keyword_index::{AccountKeywordProvider, OwnedKeywordIndex};
+use czlmail_gateway::protocol::{mailbox_index::{MailboxProvider, SqliteMailboxPort}, mailbox_set::MailboxFailure};
 use http::{Request, StatusCode};
 use keyword_fixture_application::FixtureApplication;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -373,6 +374,85 @@ impl AccountKeywordProvider for DetachedProvider<'_> {
     }
 }
 
+// In-process provider for the detached Go fixture only. It refuses every
+// non-owned fixture id, performs real SQLite writes on the disposable copy,
+// and never talks to a mailbox service.
+struct DetachedMailboxProvider {
+    conn: Connection,
+    next: u16,
+}
+
+impl DetachedMailboxProvider {
+    fn bump(tx: &rusqlite::Transaction<'_>, id: &str, kind: &str) -> rusqlite::Result<()> {
+        let seq: i64 = tx.query_row("SELECT seq + 1 FROM index_meta WHERE id=1", [], |r| r.get(0))?;
+        tx.execute(
+            "INSERT INTO changelog(seq,type,object_id,kind,created_at)
+             VALUES(?,'Mailbox',?,?, '2026-12-14 00:00:00+00:00')",
+            params![seq, id, kind],
+        )?;
+        tx.execute("UPDATE index_meta SET seq=?,mailbox_seq=? WHERE id=1", params![seq,seq])?;
+        Ok(())
+    }
+    fn path(
+        tx: &rusqlite::Transaction<'_>, parent: &str, leaf: &str,
+    ) -> rusqlite::Result<String> {
+        if parent.is_empty() { return Ok(leaf.into()); }
+        let base: String = tx.query_row("SELECT name FROM mailboxes WHERE id=?", [parent], |r| r.get(0))?;
+        Ok(format!("{base}/{leaf}"))
+    }
+}
+
+impl MailboxProvider for DetachedMailboxProvider {
+    fn ready(&mut self) -> Result<(), MailboxFailure> { Ok(()) }
+
+    fn create_confirmed(&mut self, parent: &str, name: &str) -> Result<String, MailboxFailure> {
+        if !parent.is_empty() && !parent.starts_with("rehearsal-") { return Err(MailboxFailure::Denied); }
+        self.next = self.next.checked_add(1).ok_or(MailboxFailure::Internal)?;
+        let id = format!("rehearsal-{}", self.next);
+        let result = (|| -> rusqlite::Result<()> {
+            let tx = self.conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let path = Self::path(&tx, parent, name)?;
+            tx.execute(
+                "INSERT INTO mailboxes(id,name,delimiter,parent_id,role,attrs,no_select,subscribed,
+                  sort_order,upstream_id,hidden,virtual,label,uid_validity,uid_next,
+                  highest_mod_seq,messages,unseen)
+                 VALUES(?,?,'/',?,'','[]',0,1,0,'',0,0,'',1,1,0,0,0)",
+                params![id,path,parent],
+            )?;
+            Self::bump(&tx, &id, "created")?;
+            tx.commit()
+        })();
+        result.map(|_| id).map_err(|_| MailboxFailure::Internal)
+    }
+
+    fn rename_confirmed(&mut self, id: &str, parent: &str, name: &str) -> Result<(), MailboxFailure> {
+        if !id.starts_with("rehearsal-") || !parent.is_empty() && !parent.starts_with("rehearsal-") {
+            return Err(MailboxFailure::Denied);
+        }
+        (|| -> rusqlite::Result<()> {
+            let tx = self.conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let path = Self::path(&tx, parent, name)?;
+            if tx.execute("UPDATE mailboxes SET name=?,parent_id=? WHERE id=?", params![path,parent,id])? != 1 {
+                return Err(rusqlite::Error::QueryReturnedNoRows);
+            }
+            Self::bump(&tx, id, "updated")?;
+            tx.commit()
+        })().map_err(|_| MailboxFailure::Internal)
+    }
+
+    fn delete_confirmed(&mut self, id: &str) -> Result<(), MailboxFailure> {
+        if !id.starts_with("rehearsal-") { return Err(MailboxFailure::Denied); }
+        (|| -> rusqlite::Result<()> {
+            let tx = self.conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            if tx.execute("DELETE FROM mailboxes WHERE id=?", [id])? != 1 {
+                return Err(rusqlite::Error::QueryReturnedNoRows);
+            }
+            Self::bump(&tx, id, "destroyed")?;
+            tx.commit()
+        })().map_err(|_| MailboxFailure::Internal)
+    }
+}
+
 #[test]
 fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
     let own = Harness::new();
@@ -406,7 +486,8 @@ fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
     assert!(!fixture.scope("demo", "other-fixture-account").unwrap());
     assert!(!fixture.scope("other-fixture-owner", ACCOUNT).unwrap());
     let main_db = fs::read(&fixture.catalog).unwrap();
-    let app = FixtureApplication::new(&fixture);
+    let mut app = FixtureApplication::new(&fixture);
+    app.check_admin_startup();
     let expect_view = |view: Value, state: &Value| {
         assert_eq!(view["state"], state["states"]["Email"]);
         assert_eq!(view["list"][0]["id"], "e1");
@@ -435,7 +516,6 @@ fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
     assert_eq!(resumed["seen"], true);
     expect_view(app.email_view(), &resumed);
     assert_eq!(fs::read(&fixture.catalog).unwrap(), main_db);
-    drop(app);
     assert_eq!(read(), "subject-closed");
     // Go has closed the detached copy but waits on stdin to preserve the scratch root.
     // Use the real Go-created table/rows for the SQLite repair, but the
@@ -470,36 +550,35 @@ fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
     };
     let owner = ScopedKeywordOwner::after_startup_sync(OwnedKeywordIndex::new(db, provider))
         .unwrap();
-    let mut mounted_app = FixtureApplication::new(&fixture);
-    let mount = mounted_app.detached_mount(owner);
+    let mount = app.detached_mount(owner);
     let args = json!({"accountId":ACCOUNT, "update":{"e1":{"keywords":{"repair":true}}}});
     let err = |kind| json!(["error", {"type":kind}, "owned"]);
-    assert_eq!(mounted_app.real_dispatch_keyword(args.clone(), &mount, false),
+    assert_eq!(app.real_dispatch_keyword(args.clone(), &mount, false),
         err("unknownMethod"));
     let mut outside = args.clone();
     outside["accountId"] = json!("outside-fixture");
-    assert_eq!(mounted_app.real_dispatch_keyword(outside, &mount, true),
+    assert_eq!(app.real_dispatch_keyword(outside, &mount, true),
         err("accountNotFound"));
     assert!(counters.stores.borrow().is_empty());
-    assert_eq!(mounted_app.real_dispatch_keyword(args.clone(), &mount, true),
+    assert_eq!(app.real_dispatch_keyword(args.clone(), &mount, true),
         err("serverFail"));
     assert_eq!(fixture.snapshot(), resumed);
     assert_eq!(counters.scheduled.get(), 1);
-    assert_eq!(mounted_app.real_dispatch_repair(&mount), Err(KeywordWorkerError::Unavailable));
+    assert_eq!(app.real_dispatch_repair(&mount), Err(KeywordWorkerError::Unavailable));
     assert_eq!(fixture.snapshot(), resumed);
-    assert_eq!(mounted_app.real_dispatch_keyword(args.clone(), &mount, true),
+    assert_eq!(app.real_dispatch_keyword(args.clone(), &mount, true),
         err("serverFail"));
-    assert_eq!(mounted_app.real_dispatch_repair(&mount), Ok(true));
-    assert_eq!(mounted_app.real_dispatch_repair(&mount), Ok(false));
+    assert_eq!(app.real_dispatch_repair(&mount), Ok(true));
+    assert_eq!(app.real_dispatch_repair(&mount), Ok(false));
 
     let noop = json!({"accountId":ACCOUNT,"update":{"e1":{"keywords/repair":true}}});
-    let response = mounted_app.real_dispatch_keyword(noop, &mount, true);
+    let response = app.real_dispatch_keyword(noop, &mount, true);
     assert_eq!(response[0], "Email/set");
     assert_eq!(response[1]["oldState"], response[1]["newState"]);
     assert_eq!(response[1]["updated"], json!({"e1":null}));
     assert_eq!(fixture.worker_calls.get(), 4);
     assert_eq!(counters.stores.borrow().as_slice(), [StoreMode::Add, StoreMode::Remove]);
-    let view = mounted_app.email_view();
+    let view = app.email_view();
     let expected: std::collections::BTreeMap<_, _> =
         observed.iter().map(|word| (word, true)).collect();
     assert_eq!(view["list"][0]["keywords"], json!(expected));
@@ -509,16 +588,52 @@ fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
     // Known-success provider response without a target FETCH: the existing
     // Go-shaped MODSEQ=0 branch still uses the guarded physical placement.
     let again = json!({"accountId":ACCOUNT,"update":{"e1":{"keywords/afterrepair":true}}});
-    let response = mounted_app.real_dispatch_keyword(again.clone(), &mount, true);
+    let response = app.real_dispatch_keyword(again.clone(), &mount, true);
     assert_eq!(response[0], "Email/set");
     assert_ne!(response[1]["oldState"], response[1]["newState"]);
-    assert_eq!(mounted_app.email_view()["list"][0]["keywords"]["afterrepair"], true);
+    assert_eq!(app.email_view()["list"][0]["keywords"]["afterrepair"], true);
     assert_eq!(counters.stores.borrow().as_slice(), [StoreMode::Add, StoreMode::Remove, StoreMode::Add]);
-    mounted_app.retire();
-    assert_eq!(mounted_app.real_dispatch_keyword(again, &mount, true), err("unknownMethod"));
-    assert_eq!(mounted_app.real_dispatch_repair(&mount), Err(KeywordWorkerError::Unavailable));
+    {
+        let provider = DetachedMailboxProvider { conn: fixture.open(true).unwrap(), next: 0 };
+        let backend = SqliteMailboxPort::new(fixture.open(false).unwrap(), provider);
+        let folders = app.detached_mailboxes(backend);
+        let create = json!({"accountId":ACCOUNT, "create":{
+            "a-child":{"name":"Folder child","parentId":"#z-parent"},
+            "z-parent":{"name":"Folder parent"}
+        }});
+        let response = app.real_dispatch_mailboxes(create, &folders);
+        assert_eq!(response["methodResponses"][0][0], "Mailbox/set");
+        let result = &response["methodResponses"][0][1];
+        assert_eq!(result["created"]["z-parent"]["id"], "rehearsal-1");
+        assert_eq!(result["created"]["a-child"]["id"], "rehearsal-2");
+        assert_eq!(response["createdIds"]["a-child"], "rehearsal-2");
+        let read = app.read_mailbox("rehearsal-2");
+        assert_eq!(read["name"], "Folder child");
+        assert_eq!(read["parentId"], "rehearsal-1");
+
+        let deny = json!({"accountId":ACCOUNT,"update":{"rehearsal-1":{"parentId":"rehearsal-2"}},
+            "destroy":["rehearsal-1"]});
+        let response = app.real_dispatch_mailboxes(deny, &folders);
+        let result = &response["methodResponses"][0][1];
+        assert_eq!(result["notUpdated"]["rehearsal-1"]["type"], "invalidProperties");
+        assert_eq!(result["notDestroyed"]["rehearsal-1"]["type"], "mailboxHasChild");
+        assert_eq!(result["oldState"], result["newState"]);
+
+        let rename = json!({"accountId":ACCOUNT,"update":{"rehearsal-2":{"name":"Renamed"}}});
+        let response = app.real_dispatch_mailboxes(rename, &folders);
+        assert_eq!(response["methodResponses"][0][1]["updated"], json!({"rehearsal-2":null}));
+        assert_eq!(app.read_mailbox("rehearsal-2")["name"], "Renamed");
+
+        let delete = json!({"accountId":ACCOUNT,"destroy":["rehearsal-2","rehearsal-2","rehearsal-1"]});
+        let response = app.real_dispatch_mailboxes(delete, &folders);
+        assert_eq!(response["methodResponses"][0][1]["destroyed"], json!(["rehearsal-2","rehearsal-1"]));
+        assert!(app.read_mailbox("rehearsal-2").is_null());
+    }
+    app.retire();
+    assert_eq!(app.real_dispatch_keyword(again, &mount, true), err("unknownMethod"));
+    assert_eq!(app.real_dispatch_repair(&mount), Err(KeywordWorkerError::Unavailable));
     drop(mount);
-    drop(mounted_app);
+    app.close();
     drop(input);
     assert!(go.wait().unwrap().success());
 }

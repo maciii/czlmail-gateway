@@ -25,21 +25,27 @@ impl<B: KeywordRecoveryBackend> DetachedKeywordMount<B> {
     }
 }
 
-pub(super) trait MountedKeywords {
+pub(super) trait DetachedMutationMount {
     fn user(&self) -> &str;
     fn account(&self) -> &str;
     fn lease(&self) -> &RunnerLease;
-    fn invoke(&self, args: &Value) -> Result<Value, Value>;
-    fn repair(&self) -> Result<bool, KeywordWorkerError>;
+    fn accepts(&self, method: &str) -> bool;
+    fn invoke(&self, args: &Value, request_ids: &mut Value) -> Result<Value, Value>;
+    fn repair(&self) -> Result<bool, KeywordWorkerError> {
+        Err(KeywordWorkerError::Unavailable)
+    }
 }
 
-impl<B: KeywordRecoveryBackend> MountedKeywords for DetachedKeywordMount<B> {
+impl<B: KeywordRecoveryBackend> DetachedMutationMount for DetachedKeywordMount<B> {
     fn user(&self) -> &str { &self.user }
     fn account(&self) -> &str { &self.account }
     fn lease(&self) -> &RunnerLease { &self.lease }
 
-    fn invoke(&self, args: &Value) -> Result<Value, Value> {
+    fn accepts(&self, method: &str) -> bool { method == "Email/set" }
+
+    fn invoke(&self, args: &Value, request_ids: &mut Value) -> Result<Value, Value> {
         let unsupported = || json!({"type":"unknownMethod"});
+        if !request_ids.is_null() { return Err(unsupported()); }
         if args["accountId"].as_str() != Some(self.account.as_str()) {
             return Err(json!({"type":"accountNotFound"}));
         }

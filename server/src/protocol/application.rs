@@ -35,6 +35,11 @@ impl<A: Authenticator> Application<A> {
     pub fn install_offline_plain_sections(&mut self, sections: super::PlainSections) {
         self.gateway.plain = Some(sections);
     }
+    /// Explicit read-only admin adapter. The caller owns session resolution;
+    /// this does not create or authenticate real sessions.
+    pub fn install_detached_admin_reads(&mut self, port: impl super::AdminSessionPort + 'static) {
+        self.gateway.install_admin_reads(port);
+    }
     pub fn admit_runner(&mut self, id: &str, status: Status) -> Result<RunnerLease, Error> {
         self.gateway.admit_runner(id, status)
     }
@@ -55,6 +60,12 @@ impl<A: Authenticator> Application<A> {
         self.route_inner(req, Some(mount))
     }
 
+    pub fn route_in_detached_mailbox_rehearsal<B: super::mailbox_set::OwnedMailboxPort>(
+        &self, req: Request<Vec<u8>>, mount: &super::mailbox_mount::DetachedMailboxMount<B>,
+    ) -> Option<Response<Vec<u8>>> {
+        self.route_inner(req, Some(mount))
+    }
+
     /// Owner-side operation; never reachable through HTTP.
     pub fn repair_detached_keywords<B: super::keyword_writer::KeywordRecoveryBackend>(
         &self, mount: &super::keyword_mount::DetachedKeywordMount<B>,
@@ -63,7 +74,7 @@ impl<A: Authenticator> Application<A> {
     }
 
     fn route_inner(
-        &self, req: Request<Vec<u8>>, mount: Option<&dyn super::keyword_mount::MountedKeywords>,
+        &self, req: Request<Vec<u8>>, mount: Option<&dyn super::keyword_mount::DetachedMutationMount>,
     ) -> Option<Response<Vec<u8>>> {
         let info = self.gateway.info.as_ref()?;
         if req.method() == Method::GET {

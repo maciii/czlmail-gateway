@@ -1,5 +1,6 @@
 //! Offline transport-neutral handlers. No listener or production authenticator.
 mod admin_reads;
+mod admin_settings;
 mod admission;
 pub use admin_reads::{AdminSession, AdminSessionPort};
 mod api;
@@ -23,6 +24,10 @@ pub mod keyword_index;
 mod keyword_mount;
 pub use keyword_mount::DetachedKeywordMount;
 mod mailbox;
+pub mod mailbox_index;
+mod mailbox_mount;
+pub mod mailbox_set;
+pub use mailbox_mount::DetachedMailboxMount;
 mod mailbox_query;
 mod metadata;
 mod plain_body;

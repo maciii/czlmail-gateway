@@ -323,7 +323,7 @@ impl<A: Authenticator> ReadGateway<A> {
     /// IDs are never added to wire responses.
     pub(super) fn repair_detached_keywords(
         &self,
-        mount: &dyn super::keyword_mount::MountedKeywords,
+        mount: &dyn super::keyword_mount::DetachedMutationMount,
     ) -> Result<bool, super::keyword_update::KeywordWorkerError> {
         use super::keyword_update::KeywordWorkerError as WriteError;
         if !self.active_keyword_lease(mount) {
@@ -334,7 +334,7 @@ impl<A: Authenticator> ReadGateway<A> {
         mount.repair()
     }
 
-    fn active_keyword_lease(&self, mount: &dyn super::keyword_mount::MountedKeywords) -> bool {
+    fn active_keyword_lease(&self, mount: &dyn super::keyword_mount::DetachedMutationMount) -> bool {
         self.registry.try_borrow().is_ok_and(|r| r.owns_active(mount.account(), mount.lease()))
     }
 
@@ -349,7 +349,7 @@ impl<A: Authenticator> ReadGateway<A> {
     pub(super) fn route_with_detached_keywords(
         &self,
         req: Request<Vec<u8>>,
-        mount: Option<&dyn super::keyword_mount::MountedKeywords>,
+        mount: Option<&dyn super::keyword_mount::DetachedMutationMount>,
     ) -> Option<Response<Value>> {
         self.route_inner(req, mount, |_| {})
     }
@@ -357,7 +357,7 @@ impl<A: Authenticator> ReadGateway<A> {
     fn route_inner(
         &self,
         req: Request<Vec<u8>>,
-        mount: Option<&dyn super::keyword_mount::MountedKeywords>,
+        mount: Option<&dyn super::keyword_mount::DetachedMutationMount>,
         mut port: impl FnMut(MethodContext<'_>),
     ) -> Option<Response<Value>> {
         if let Some(port) = self.admin.as_deref() {

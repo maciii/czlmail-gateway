@@ -63,8 +63,15 @@ pub(super) fn route(
     req: &Request<Vec<u8>>,
 ) -> Option<Response<Value>> {
     let me = match (req.method(), req.uri().path()) {
-        (&Method::GET, "/api/admin/me") => true,
-        (&Method::GET, "/api/admin/app-passwords") => false,
+        (&Method::GET, "/api/admin/setup") => {
+            return Some(match super::admin_settings::setup(db) {
+                Ok(value) => envelope(StatusCode::OK, 200, "success", value),
+                Err(_) => failed(),
+            });
+        }
+        (&Method::GET, "/api/admin/settings") => None,
+        (&Method::GET, "/api/admin/me") => Some(true),
+        (&Method::GET, "/api/admin/app-passwords") => Some(false),
         _ => return None,
     };
     let user = match port.resolve(req) {
@@ -72,6 +79,7 @@ pub(super) fn route(
         AdminSession::StoreFailure => return Some(failed()),
         _ => return Some(rejected()),
     };
+    let Some(me) = me else { return Some(settings(db, &user)); };
     let value = match read(db, &user, me) {
         Ok(Some(data)) => data,
         Ok(None) => return Some(rejected()),
@@ -84,6 +92,25 @@ pub(super) fn route(
         }
     }
     Some(result)
+}
+
+fn settings(db: &Connection, user: &str) -> Response<Value> {
+    let result: rusqlite::Result<Response<Value>> = (|| {
+        let tx = db.unchecked_transaction()?;
+        let role: Option<String> = tx.query_row(
+            "SELECT role FROM users WHERE public_id=? AND disabled=0",
+            [user], |row| row.get(0),
+        ).optional()?;
+        let response = match role.as_deref() {
+            Some("admin" | "owner") =>
+                envelope(StatusCode::OK, 200, "success", super::admin_settings::settings(&tx)?),
+            Some(_) => envelope(StatusCode::FORBIDDEN, 40301, "forbidden", json!({})),
+            None => rejected(),
+        };
+        tx.commit()?;
+        Ok(response)
+    })();
+    result.unwrap_or_else(|_| failed())
 }
 
 fn read(db: &Connection, user: &str, me: bool) -> Result<Option<Value>, ()> {

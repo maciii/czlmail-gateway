@@ -1,0 +1,175 @@
+//! Assemble the native Rust application from the legacy public startup
+//! configuration and a detached, already closed Go database. Rehearsal only:
+//! no listener, credentials, environment lookup, migration or provider startup.
+use crate::protocol::{Application, Authenticator, DetachedKeywordMount,
+    keyword_update::KeywordWorkerError, keyword_writer::KeywordRecoveryBackend};
+use crate::{admin_web::AdminWeb, startup};
+use http::{Request, Response};
+use std::{collections::BTreeMap, fs, io, path::{Path, PathBuf}};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LegacyCommand {
+    Serve,
+    RotateKey,
+    Version,
+}
+
+pub fn legacy_command(first_argument: Option<&str>) -> Result<LegacyCommand, BootError> {
+    match first_argument {
+        None | Some("") => Ok(LegacyCommand::Serve),
+        Some("rotate-key") => Ok(LegacyCommand::RotateKey),
+        Some("version") => Ok(LegacyCommand::Version),
+        Some(_) => Err(BootError::UnknownCommand),
+    }
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum BootError {
+    #[error("unknown command (commands: rotate-key, version)")]
+    UnknownCommand,
+    #[error("legacy public configuration rejected")]
+    PublicConfig,
+    #[error("detached snapshot is not a clean existing legacy layout")]
+    Snapshot,
+    #[error("legacy-compatible application could not be opened")]
+    Application,
+    #[error("production serve/migration/keyring/provider lifecycle is not installed")]
+    ProductionUnavailable,
+}
+
+/// The caller obtained exclusive ownership of this disposable snapshot after
+/// the original writer exited. We inspect the concrete on-disk layout; these
+/// checks are not an interprocess lease and do not grant live profile access.
+pub struct DetachedSnapshot {
+    path: PathBuf,
+}
+
+fn ordinary(meta: &fs::Metadata) -> bool {
+    if meta.file_type().is_symlink() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+fn no_sidecar(dir: &Path, base: &str) -> bool {
+    ["-wal", "-shm", "-journal"].iter().all(|suffix| {
+        matches!(fs::symlink_metadata(dir.join(format!("{base}{suffix}"))),
+            Err(e) if e.kind() == io::ErrorKind::NotFound)
+    })
+}
+
+impl DetachedSnapshot {
+    pub fn claim_closed_copy(root: &Path) -> Result<Self, BootError> {
+        if !root.is_absolute() || root.parent().is_none() {
+            return Err(BootError::Snapshot);
+        }
+        for p in root.ancestors() {
+            let meta = fs::symlink_metadata(p).map_err(|_| BootError::Snapshot)?;
+            if !ordinary(&meta) || !meta.is_dir() {
+                return Err(BootError::Snapshot);
+            }
+        }
+        let canonical = root.canonicalize().map_err(|_| BootError::Snapshot)?;
+        let leaf = canonical.join("gateway.sqlite");
+        let main = fs::symlink_metadata(leaf).map_err(|_| BootError::Snapshot)?;
+        if !ordinary(&main) || !main.is_file() || !no_sidecar(&canonical, "gateway.sqlite") {
+            return Err(BootError::Snapshot);
+        }
+        let data = canonical.join("upstreams");
+        let upstreams = fs::symlink_metadata(&data).map_err(|_| BootError::Snapshot)?;
+        if !ordinary(&upstreams) || !upstreams.is_dir() {
+            return Err(BootError::Snapshot);
+        }
+        // Treat all entries as part of a bounded detached fixture. No URI,
+        // alternate secret/profile filename, symlink or live WAL accepted.
+        for result in fs::read_dir(&data).map_err(|_| BootError::Snapshot)? {
+            let entry = result.map_err(|_| BootError::Snapshot)?;
+            let filename = entry.file_name();
+            let name = filename.to_str().ok_or(BootError::Snapshot)?;
+            let id = name.strip_suffix(".sqlite").ok_or(BootError::Snapshot)?;
+            let meta = fs::symlink_metadata(entry.path()).map_err(|_| BootError::Snapshot)?;
+            if !crate::mailindex::Index::valid_id(id) || !ordinary(&meta)
+                || !meta.is_file() || !no_sidecar(&data, name)
+            {
+                return Err(BootError::Snapshot);
+            }
+        }
+        Ok(Self { path: canonical })
+    }
+}
+
+/// Actual native read application acquired from the legacy startup shape.
+/// Closing consumes the graph, drops the connections, and returns custody of
+/// the original detached directory to its previous owner; never alter its schema.
+pub struct ExistingGateway<A> {
+    snapshot: DetachedSnapshot,
+    application: Application<A>,
+    admin_web: Option<AdminWeb>,
+}
+
+impl<A: Authenticator> ExistingGateway<A> {
+    /// Nonsecret settings only. The path is the owned copy, irrespective of
+    /// what the live configuration would have used for GATEWAY_DATA_DIR.
+    pub fn open_copy(
+        snapshot: DetachedSnapshot, public: &BTreeMap<String, String>, version: &str, auth: A,
+    ) -> Result<Self, BootError> {
+        let projected = startup::project(public, true);
+        if projected.get("error").is_some() {
+            return Err(BootError::PublicConfig);
+        }
+        let base = public.get("GATEWAY_BASE_URL").ok_or(BootError::PublicConfig)?;
+        let application = Application::open(&snapshot.path, base.trim(), version, auth)
+            .map_err(|_| BootError::Application)?;
+        Ok(Self { snapshot, application, admin_web: None })
+    }
+
+    pub fn application(&mut self) -> &mut Application<A> {
+        &mut self.application
+    }
+
+    /// Attach a trusted audited export or an explicit missing-export responder.
+    /// No executable JavaScript is generated or altered by the Rust gateway.
+    pub fn mount_legacy_admin_assets(&mut self, admin_web: AdminWeb) {
+        self.admin_web = Some(admin_web);
+    }
+
+    pub fn route(&self, req: Request<Vec<u8>>) -> Option<Response<Vec<u8>>> {
+        if let Some(response) = self.admin_web.as_ref().and_then(|web| web.route(&req)) {
+            return Some(response);
+        }
+        self.application.route(req)
+    }
+
+    pub fn route_detached<B: KeywordRecoveryBackend>(
+        &self, req: Request<Vec<u8>>, mount: &DetachedKeywordMount<B>,
+    ) -> Option<Response<Vec<u8>>> {
+        self.application.route_in_detached_keyword_rehearsal(req, mount)
+    }
+
+    pub fn repair_detached<B: KeywordRecoveryBackend>(
+        &self, mount: &DetachedKeywordMount<B>,
+    ) -> Result<bool, KeywordWorkerError> {
+        self.application.repair_detached_keywords(mount)
+    }
+
+    pub fn route_detached_mailboxes<B: crate::protocol::mailbox_set::OwnedMailboxPort>(
+        &self, req: Request<Vec<u8>>, mount: &crate::protocol::DetachedMailboxMount<B>,
+    ) -> Option<Response<Vec<u8>>> {
+        self.application.route_in_detached_mailbox_rehearsal(req, mount)
+    }
+
+    /// Before calling, drop all runner/mount backends and requests still owned
+    /// by the caller. Until a production scheduler exists this type has none.
+    pub fn close(self) -> DetachedSnapshot {
+        let Self { snapshot, application, admin_web: _ } = self;
+        drop(application);
+        snapshot
+    }
+}
