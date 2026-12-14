@@ -1,0 +1,23 @@
+Received: from a by b; Mon, 2 Feb 2026 08:00:00 +0000
+Received: from c by d; Mon, 2 Feb 2026 07:00:00 +0000
+From: =?utf-8?q?J=C3=BCrgen?= <j@example.test>, broken@, "Quoted, Name" <q@example.test>
+To: Team: x@example.test, y@example.test;, z@example.test (Zed)
+Cc: <c1@example.test>
+Cc: c2@example.test
+Reply-To: =?x-unknown?q?abc?= <r@example.test>
+Sender: "Bob \"B\"" <bob@example.test>
+Subject: =?utf-8?B?5Lit?= =?utf-8?B?5paH?= plain =?iso-8859-1?q?caf=E9?=
+Comments: =?bogus?q?x?= stays
+Date: 2 Feb 26 08:00 GMT
+Message-ID: <id1@example.test> <id2@example.test>
+References: <a@x> junk <b@y>
+List-Unsubscribe: <mailto:u@example.test?subject=unsub>,
+ <https://example.test/u?a=1&b=2>
+X-Folded: first
+	second
+  third
+X-Empty:
+X-Utf8: Grüße ÿþ raw
+Content-Type: text/plain
+
+plain ascii body with 8bit: Grüße

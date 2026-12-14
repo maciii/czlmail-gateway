@@ -1,0 +1,745 @@
+{
+  "bodyStructure": "{\"path\":\"\",\"type\":\"multipart\",\"subtype\":\"mixed\",\"params\":{\"boundary\":\"x\"},\"size\":0,\"parts\":[{\"path\":\"1\",\"type\":\"text\",\"subtype\":\"plain\",\"params\":{\"charset\":\"utf-8\"},\"encoding\":\"base64\",\"size\":19},{\"path\":\"2\",\"type\":\"text\",\"subtype\":\"plain\",\"params\":{\"charset\":\"utf-8\"},\"encoding\":\"base64\",\"size\":17},{\"path\":\"3\",\"type\":\"application\",\"subtype\":\"octet-stream\",\"encoding\":\"base64\",\"size\":8}]}",
+  "raw": {
+    "attachments": [
+      {
+        "blobId": "pefixture.3",
+        "charset": null,
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " application/octet-stream",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " application/octet-stream"
+          },
+          {
+            "name": "Content-Transfer-Encoding",
+            "value": " base64"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "3",
+        "size": 4,
+        "type": "application/octet-stream"
+      }
+    ],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyStructure": {
+      "blobId": null,
+      "charset": null,
+      "cid": null,
+      "disposition": null,
+      "header:Content-Disposition:asText": null,
+      "header:Content-ID:asMessageIds": null,
+      "header:Content-Type": " multipart/mixed; boundary=x",
+      "headers": [
+        {
+          "name": "From",
+          "value": " a@example.test"
+        },
+        {
+          "name": "Subject",
+          "value": " bad base64"
+        },
+        {
+          "name": "Content-Type",
+          "value": " multipart/mixed; boundary=x"
+        }
+      ],
+      "language": null,
+      "location": null,
+      "name": null,
+      "partId": null,
+      "size": 0,
+      "subParts": [
+        {
+          "blobId": "pefixture.1",
+          "charset": "utf-8",
+          "cid": null,
+          "disposition": null,
+          "header:Content-Disposition:asText": null,
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " text/plain; charset=utf-8",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " text/plain; charset=utf-8"
+            },
+            {
+              "name": "Content-Transfer-Encoding",
+              "value": " base64"
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": null,
+          "partId": "1",
+          "size": 11,
+          "type": "text/plain"
+        },
+        {
+          "blobId": "pefixture.2",
+          "charset": "utf-8",
+          "cid": null,
+          "disposition": null,
+          "header:Content-Disposition:asText": null,
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " text/plain; charset=utf-8",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " text/plain; charset=utf-8"
+            },
+            {
+              "name": "Content-Transfer-Encoding",
+              "value": " BASE64"
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": null,
+          "partId": "2",
+          "size": 12,
+          "type": "text/plain"
+        },
+        {
+          "blobId": "pefixture.3",
+          "charset": null,
+          "cid": null,
+          "disposition": null,
+          "header:Content-Disposition:asText": null,
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " application/octet-stream",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " application/octet-stream"
+            },
+            {
+              "name": "Content-Transfer-Encoding",
+              "value": " base64"
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": null,
+          "partId": "3",
+          "size": 4,
+          "type": "application/octet-stream"
+        }
+      ],
+      "type": "multipart/mixed"
+    },
+    "bodyValues": {
+      "1": {
+        "value": "hello world",
+        "isEncodingProblem": true,
+        "isTruncated": false
+      },
+      "2": {
+        "value": "hello world1",
+        "isEncodingProblem": true,
+        "isTruncated": false
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "header:Cc:asAddresses:all": [],
+    "header:Comments:asText": null,
+    "header:Date:asDate": null,
+    "header:From:asAddresses": [
+      {
+        "name": null,
+        "email": "a@example.test"
+      }
+    ],
+    "header:List-Unsubscribe:asURLs": null,
+    "header:Message-ID:asMessageIds": null,
+    "header:Received:all": [],
+    "header:References:asMessageIds": null,
+    "header:Reply-To:asAddresses": null,
+    "header:Sender:asAddresses": null,
+    "header:Subject": " bad base64",
+    "header:Subject:asText": "bad base64",
+    "header:To:asGroupedAddresses": null,
+    "header:X-D1:asDate": null,
+    "header:X-D2:asDate": null,
+    "header:X-D3:asDate": null,
+    "header:X-D4:asDate": null,
+    "header:X-D5:asDate": null,
+    "header:X-D6:asDate": null,
+    "header:X-Empty": null,
+    "header:X-Folded": null,
+    "header:X-Folded:asText": null,
+    "header:X-Missing:all": [],
+    "header:X-Missing:asText": null,
+    "header:X-Utf8:asText": null,
+    "headers": [
+      {
+        "name": "From",
+        "value": " a@example.test"
+      },
+      {
+        "name": "Subject",
+        "value": " bad base64"
+      },
+      {
+        "name": "Content-Type",
+        "value": " multipart/mixed; boundary=x"
+      }
+    ],
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=utf-8",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=utf-8"
+          },
+          {
+            "name": "Content-Transfer-Encoding",
+            "value": " base64"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 11,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.2",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=utf-8",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=utf-8"
+          },
+          {
+            "name": "Content-Transfer-Encoding",
+            "value": " BASE64"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "2",
+        "size": 12,
+        "type": "text/plain"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 393,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=utf-8",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=utf-8"
+          },
+          {
+            "name": "Content-Transfer-Encoding",
+            "value": " base64"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 11,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.2",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=utf-8",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=utf-8"
+          },
+          {
+            "name": "Content-Transfer-Encoding",
+            "value": " BASE64"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "2",
+        "size": 12,
+        "type": "text/plain"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  },
+  "structure": {
+    "attachments": [
+      {
+        "blobId": "pefixture.3",
+        "charset": null,
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " application/octet-stream",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " application/octet-stream"
+          },
+          {
+            "name": "Content-Transfer-Encoding",
+            "value": " base64"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "3",
+        "size": 6,
+        "type": "application/octet-stream"
+      }
+    ],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyStructure": {
+      "blobId": null,
+      "charset": null,
+      "cid": null,
+      "disposition": null,
+      "header:Content-Disposition:asText": null,
+      "header:Content-ID:asMessageIds": null,
+      "header:Content-Type": " multipart/mixed; boundary=x",
+      "headers": [
+        {
+          "name": "From",
+          "value": " a@example.test"
+        },
+        {
+          "name": "Subject",
+          "value": " bad base64"
+        },
+        {
+          "name": "Content-Type",
+          "value": " multipart/mixed; boundary=x"
+        }
+      ],
+      "language": null,
+      "location": null,
+      "name": null,
+      "partId": null,
+      "size": 0,
+      "subParts": [
+        {
+          "blobId": "pefixture.1",
+          "charset": "utf-8",
+          "cid": null,
+          "disposition": null,
+          "header:Content-Disposition:asText": null,
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " text/plain; charset=utf-8",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " text/plain; charset=utf-8"
+            },
+            {
+              "name": "Content-Transfer-Encoding",
+              "value": " base64"
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": null,
+          "partId": "1",
+          "size": 14,
+          "type": "text/plain"
+        },
+        {
+          "blobId": "pefixture.2",
+          "charset": "utf-8",
+          "cid": null,
+          "disposition": null,
+          "header:Content-Disposition:asText": null,
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " text/plain; charset=utf-8",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " text/plain; charset=utf-8"
+            },
+            {
+              "name": "Content-Transfer-Encoding",
+              "value": " BASE64"
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": null,
+          "partId": "2",
+          "size": 12,
+          "type": "text/plain"
+        },
+        {
+          "blobId": "pefixture.3",
+          "charset": null,
+          "cid": null,
+          "disposition": null,
+          "header:Content-Disposition:asText": null,
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " application/octet-stream",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " application/octet-stream"
+            },
+            {
+              "name": "Content-Transfer-Encoding",
+              "value": " base64"
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": null,
+          "partId": "3",
+          "size": 6,
+          "type": "application/octet-stream"
+        }
+      ],
+      "type": "multipart/mixed"
+    },
+    "bodyValues": {
+      "1": {
+        "value": "hello world",
+        "isEncodingProblem": true,
+        "isTruncated": false
+      },
+      "2": {
+        "value": "hello world1",
+        "isEncodingProblem": true,
+        "isTruncated": false
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "header:Cc:asAddresses:all": [],
+    "header:Comments:asText": null,
+    "header:Date:asDate": null,
+    "header:From:asAddresses": [
+      {
+        "name": null,
+        "email": "a@example.test"
+      }
+    ],
+    "header:List-Unsubscribe:asURLs": null,
+    "header:Message-ID:asMessageIds": null,
+    "header:Received:all": [],
+    "header:References:asMessageIds": null,
+    "header:Reply-To:asAddresses": null,
+    "header:Sender:asAddresses": null,
+    "header:Subject": " bad base64",
+    "header:Subject:asText": "bad base64",
+    "header:To:asGroupedAddresses": null,
+    "header:X-D1:asDate": null,
+    "header:X-D2:asDate": null,
+    "header:X-D3:asDate": null,
+    "header:X-D4:asDate": null,
+    "header:X-D5:asDate": null,
+    "header:X-D6:asDate": null,
+    "header:X-Empty": null,
+    "header:X-Folded": null,
+    "header:X-Folded:asText": null,
+    "header:X-Missing:all": [],
+    "header:X-Missing:asText": null,
+    "header:X-Utf8:asText": null,
+    "headers": [
+      {
+        "name": "From",
+        "value": " a@example.test"
+      },
+      {
+        "name": "Subject",
+        "value": " bad base64"
+      },
+      {
+        "name": "Content-Type",
+        "value": " multipart/mixed; boundary=x"
+      }
+    ],
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=utf-8",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=utf-8"
+          },
+          {
+            "name": "Content-Transfer-Encoding",
+            "value": " base64"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 14,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.2",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=utf-8",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=utf-8"
+          },
+          {
+            "name": "Content-Transfer-Encoding",
+            "value": " BASE64"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "2",
+        "size": 12,
+        "type": "text/plain"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 393,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=utf-8",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=utf-8"
+          },
+          {
+            "name": "Content-Transfer-Encoding",
+            "value": " base64"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 14,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.2",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=utf-8",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=utf-8"
+          },
+          {
+            "name": "Content-Transfer-Encoding",
+            "value": " BASE64"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "2",
+        "size": 12,
+        "type": "text/plain"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  },
+  "truncated": {
+    "attachments": [
+      {
+        "blobId": "pefixture.3",
+        "charset": null,
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "3",
+        "size": 4,
+        "type": "application/octet-stream"
+      }
+    ],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyValues": {
+      "1": {
+        "value": "hello world",
+        "isEncodingProblem": true,
+        "isTruncated": false
+      },
+      "2": {
+        "value": "hello world1",
+        "isEncodingProblem": true,
+        "isTruncated": false
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 11,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.2",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "2",
+        "size": 12,
+        "type": "text/plain"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 393,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 11,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.2",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "2",
+        "size": 12,
+        "type": "text/plain"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  }
+}

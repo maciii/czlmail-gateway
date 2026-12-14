@@ -1,0 +1,16 @@
+From: Lf <lf@example.test>
+Subject: LF only
+Content-Type: multipart/alternative; boundary=l
+
+--l
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+line one=
+still one
+line two
+--l
+Content-Type: text/html
+
+<b>html</b>
+--l--

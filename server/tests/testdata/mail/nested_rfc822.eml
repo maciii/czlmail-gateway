@@ -1,0 +1,32 @@
+From: Outer <outer@example.test>
+To: a@example.test, "B, Jr." <b@example.test>
+Subject: Fwd: Inner one
+Date: Tue, 3 Feb 2026 10:11:12 +0800
+Message-ID: <outer@example.test>
+References: <r1@example.test>
+ <r2@example.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="outer b"
+
+--outer b
+Content-Type: text/plain; charset=utf-8
+
+See below.
+--outer b
+Content-Type: message/rfc822
+Content-Disposition: attachment; filename="fwd.eml"
+
+From: Inner <inner@example.test>
+Subject: Inner one
+Content-Type: multipart/alternative; boundary=in
+
+--in
+Content-Type: text/plain
+
+inner text
+--in
+Content-Type: text/html
+
+<p>inner</p>
+--in--
+--outer b--

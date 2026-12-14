@@ -1,0 +1,650 @@
+{
+  "bodyStructure": "{\"path\":\"\",\"type\":\"multipart\",\"subtype\":\"mixed\",\"params\":{\"boundary\":\"outer b\"},\"size\":0,\"parts\":[{\"path\":\"1\",\"type\":\"text\",\"subtype\":\"plain\",\"params\":{\"charset\":\"utf-8\"},\"size\":10},{\"path\":\"2\",\"type\":\"message\",\"subtype\":\"rfc822\",\"size\":205,\"disposition\":\"attachment\",\"dispParams\":{\"filename\":\"fwd.eml\"}}]}",
+  "raw": {
+    "attachments": [
+      {
+        "blobId": "pefixture.2",
+        "charset": null,
+        "cid": null,
+        "disposition": "attachment",
+        "header:Content-Disposition:asText": "attachment; filename=\"fwd.eml\"",
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " message/rfc822",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " message/rfc822"
+          },
+          {
+            "name": "Content-Disposition",
+            "value": " attachment; filename=\"fwd.eml\""
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": "fwd.eml",
+        "partId": "2",
+        "size": 205,
+        "type": "message/rfc822"
+      }
+    ],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyStructure": {
+      "blobId": null,
+      "charset": null,
+      "cid": null,
+      "disposition": null,
+      "header:Content-Disposition:asText": null,
+      "header:Content-ID:asMessageIds": null,
+      "header:Content-Type": " multipart/mixed; boundary=\"outer b\"",
+      "headers": [
+        {
+          "name": "From",
+          "value": " Outer \u003couter@example.test\u003e"
+        },
+        {
+          "name": "To",
+          "value": " a@example.test, \"B, Jr.\" \u003cb@example.test\u003e"
+        },
+        {
+          "name": "Subject",
+          "value": " Fwd: Inner one"
+        },
+        {
+          "name": "Date",
+          "value": " Tue, 3 Feb 2026 10:11:12 +0800"
+        },
+        {
+          "name": "Message-ID",
+          "value": " \u003couter@example.test\u003e"
+        },
+        {
+          "name": "References",
+          "value": " \u003cr1@example.test\u003e\r\n \u003cr2@example.test\u003e"
+        },
+        {
+          "name": "MIME-Version",
+          "value": " 1.0"
+        },
+        {
+          "name": "Content-Type",
+          "value": " multipart/mixed; boundary=\"outer b\""
+        }
+      ],
+      "language": null,
+      "location": null,
+      "name": null,
+      "partId": null,
+      "size": 0,
+      "subParts": [
+        {
+          "blobId": "pefixture.1",
+          "charset": "utf-8",
+          "cid": null,
+          "disposition": null,
+          "header:Content-Disposition:asText": null,
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " text/plain; charset=utf-8",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " text/plain; charset=utf-8"
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": null,
+          "partId": "1",
+          "size": 10,
+          "type": "text/plain"
+        },
+        {
+          "blobId": "pefixture.2",
+          "charset": null,
+          "cid": null,
+          "disposition": "attachment",
+          "header:Content-Disposition:asText": "attachment; filename=\"fwd.eml\"",
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " message/rfc822",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " message/rfc822"
+            },
+            {
+              "name": "Content-Disposition",
+              "value": " attachment; filename=\"fwd.eml\""
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": "fwd.eml",
+          "partId": "2",
+          "size": 205,
+          "type": "message/rfc822"
+        }
+      ],
+      "type": "multipart/mixed"
+    },
+    "bodyValues": {
+      "1": {
+        "value": "See below.",
+        "isEncodingProblem": false,
+        "isTruncated": false
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "header:Cc:asAddresses:all": [],
+    "header:Comments:asText": null,
+    "header:Date:asDate": "2026-02-03T10:11:12+08:00",
+    "header:From:asAddresses": [
+      {
+        "name": "Outer",
+        "email": "outer@example.test"
+      }
+    ],
+    "header:List-Unsubscribe:asURLs": null,
+    "header:Message-ID:asMessageIds": [
+      "outer@example.test"
+    ],
+    "header:Received:all": [],
+    "header:References:asMessageIds": [
+      "r1@example.test",
+      "r2@example.test"
+    ],
+    "header:Reply-To:asAddresses": null,
+    "header:Sender:asAddresses": null,
+    "header:Subject": " Fwd: Inner one",
+    "header:Subject:asText": "Fwd: Inner one",
+    "header:To:asGroupedAddresses": [
+      {
+        "name": null,
+        "addresses": [
+          {
+            "name": null,
+            "email": "a@example.test"
+          },
+          {
+            "name": "B, Jr.",
+            "email": "b@example.test"
+          }
+        ]
+      }
+    ],
+    "header:X-D1:asDate": null,
+    "header:X-D2:asDate": null,
+    "header:X-D3:asDate": null,
+    "header:X-D4:asDate": null,
+    "header:X-D5:asDate": null,
+    "header:X-D6:asDate": null,
+    "header:X-Empty": null,
+    "header:X-Folded": null,
+    "header:X-Folded:asText": null,
+    "header:X-Missing:all": [],
+    "header:X-Missing:asText": null,
+    "header:X-Utf8:asText": null,
+    "headers": [
+      {
+        "name": "From",
+        "value": " Outer \u003couter@example.test\u003e"
+      },
+      {
+        "name": "To",
+        "value": " a@example.test, \"B, Jr.\" \u003cb@example.test\u003e"
+      },
+      {
+        "name": "Subject",
+        "value": " Fwd: Inner one"
+      },
+      {
+        "name": "Date",
+        "value": " Tue, 3 Feb 2026 10:11:12 +0800"
+      },
+      {
+        "name": "Message-ID",
+        "value": " \u003couter@example.test\u003e"
+      },
+      {
+        "name": "References",
+        "value": " \u003cr1@example.test\u003e\r\n \u003cr2@example.test\u003e"
+      },
+      {
+        "name": "MIME-Version",
+        "value": " 1.0"
+      },
+      {
+        "name": "Content-Type",
+        "value": " multipart/mixed; boundary=\"outer b\""
+      }
+    ],
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=utf-8",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=utf-8"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 10,
+        "type": "text/plain"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 683,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=utf-8",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=utf-8"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 10,
+        "type": "text/plain"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  },
+  "structure": {
+    "attachments": [
+      {
+        "blobId": "pefixture.2",
+        "charset": null,
+        "cid": null,
+        "disposition": "attachment",
+        "header:Content-Disposition:asText": "attachment; filename=\"fwd.eml\"",
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " message/rfc822",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " message/rfc822"
+          },
+          {
+            "name": "Content-Disposition",
+            "value": " attachment; filename=\"fwd.eml\""
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": "fwd.eml",
+        "partId": "2",
+        "size": 205,
+        "type": "message/rfc822"
+      }
+    ],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyStructure": {
+      "blobId": null,
+      "charset": null,
+      "cid": null,
+      "disposition": null,
+      "header:Content-Disposition:asText": null,
+      "header:Content-ID:asMessageIds": null,
+      "header:Content-Type": " multipart/mixed; boundary=\"outer b\"",
+      "headers": [
+        {
+          "name": "From",
+          "value": " Outer \u003couter@example.test\u003e"
+        },
+        {
+          "name": "To",
+          "value": " a@example.test, \"B, Jr.\" \u003cb@example.test\u003e"
+        },
+        {
+          "name": "Subject",
+          "value": " Fwd: Inner one"
+        },
+        {
+          "name": "Date",
+          "value": " Tue, 3 Feb 2026 10:11:12 +0800"
+        },
+        {
+          "name": "Message-ID",
+          "value": " \u003couter@example.test\u003e"
+        },
+        {
+          "name": "References",
+          "value": " \u003cr1@example.test\u003e\r\n \u003cr2@example.test\u003e"
+        },
+        {
+          "name": "MIME-Version",
+          "value": " 1.0"
+        },
+        {
+          "name": "Content-Type",
+          "value": " multipart/mixed; boundary=\"outer b\""
+        }
+      ],
+      "language": null,
+      "location": null,
+      "name": null,
+      "partId": null,
+      "size": 0,
+      "subParts": [
+        {
+          "blobId": "pefixture.1",
+          "charset": "utf-8",
+          "cid": null,
+          "disposition": null,
+          "header:Content-Disposition:asText": null,
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " text/plain; charset=utf-8",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " text/plain; charset=utf-8"
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": null,
+          "partId": "1",
+          "size": 10,
+          "type": "text/plain"
+        },
+        {
+          "blobId": "pefixture.2",
+          "charset": null,
+          "cid": null,
+          "disposition": "attachment",
+          "header:Content-Disposition:asText": "attachment; filename=\"fwd.eml\"",
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " message/rfc822",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " message/rfc822"
+            },
+            {
+              "name": "Content-Disposition",
+              "value": " attachment; filename=\"fwd.eml\""
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": "fwd.eml",
+          "partId": "2",
+          "size": 205,
+          "type": "message/rfc822"
+        }
+      ],
+      "type": "multipart/mixed"
+    },
+    "bodyValues": {
+      "1": {
+        "value": "See below.",
+        "isEncodingProblem": false,
+        "isTruncated": false
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "header:Cc:asAddresses:all": [],
+    "header:Comments:asText": null,
+    "header:Date:asDate": "2026-02-03T10:11:12+08:00",
+    "header:From:asAddresses": [
+      {
+        "name": "Outer",
+        "email": "outer@example.test"
+      }
+    ],
+    "header:List-Unsubscribe:asURLs": null,
+    "header:Message-ID:asMessageIds": [
+      "outer@example.test"
+    ],
+    "header:Received:all": [],
+    "header:References:asMessageIds": [
+      "r1@example.test",
+      "r2@example.test"
+    ],
+    "header:Reply-To:asAddresses": null,
+    "header:Sender:asAddresses": null,
+    "header:Subject": " Fwd: Inner one",
+    "header:Subject:asText": "Fwd: Inner one",
+    "header:To:asGroupedAddresses": [
+      {
+        "name": null,
+        "addresses": [
+          {
+            "name": null,
+            "email": "a@example.test"
+          },
+          {
+            "name": "B, Jr.",
+            "email": "b@example.test"
+          }
+        ]
+      }
+    ],
+    "header:X-D1:asDate": null,
+    "header:X-D2:asDate": null,
+    "header:X-D3:asDate": null,
+    "header:X-D4:asDate": null,
+    "header:X-D5:asDate": null,
+    "header:X-D6:asDate": null,
+    "header:X-Empty": null,
+    "header:X-Folded": null,
+    "header:X-Folded:asText": null,
+    "header:X-Missing:all": [],
+    "header:X-Missing:asText": null,
+    "header:X-Utf8:asText": null,
+    "headers": [
+      {
+        "name": "From",
+        "value": " Outer \u003couter@example.test\u003e"
+      },
+      {
+        "name": "To",
+        "value": " a@example.test, \"B, Jr.\" \u003cb@example.test\u003e"
+      },
+      {
+        "name": "Subject",
+        "value": " Fwd: Inner one"
+      },
+      {
+        "name": "Date",
+        "value": " Tue, 3 Feb 2026 10:11:12 +0800"
+      },
+      {
+        "name": "Message-ID",
+        "value": " \u003couter@example.test\u003e"
+      },
+      {
+        "name": "References",
+        "value": " \u003cr1@example.test\u003e\r\n \u003cr2@example.test\u003e"
+      },
+      {
+        "name": "MIME-Version",
+        "value": " 1.0"
+      },
+      {
+        "name": "Content-Type",
+        "value": " multipart/mixed; boundary=\"outer b\""
+      }
+    ],
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=utf-8",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=utf-8"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 10,
+        "type": "text/plain"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 683,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; charset=utf-8",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; charset=utf-8"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 10,
+        "type": "text/plain"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  },
+  "truncated": {
+    "attachments": [
+      {
+        "blobId": "pefixture.2",
+        "charset": null,
+        "cid": null,
+        "disposition": "attachment",
+        "language": null,
+        "location": null,
+        "name": "fwd.eml",
+        "partId": "2",
+        "size": 205,
+        "type": "message/rfc822"
+      }
+    ],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyValues": {
+      "1": {
+        "value": "See below.",
+        "isEncodingProblem": false,
+        "isTruncated": false
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 10,
+        "type": "text/plain"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 683,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "utf-8",
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 10,
+        "type": "text/plain"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  }
+}

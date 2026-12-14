@@ -1,0 +1,12 @@
+From: a@example.test
+Subject: dates
+Date: Wed, 31 Dec 2025 23:59:60 +0000
+X-D1: Mon, 02 Jan 2006 15:04:05 -0700 (MST)
+X-D2: 2 Jan 2006 15:04 +0530
+X-D3: Mon, 2 Jan 2006 15:04:05 GMT+8
+X-D4: Tue, 3 Feb 2026 10:11:12.345 +0100
+X-D5: not a date
+X-D6: Fri, 30 Feb 2024 10:00:00 +0000
+Content-Type: text/plain; charset=us-ascii
+
+body

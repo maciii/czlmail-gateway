@@ -1,0 +1,5 @@
+From: a@example.test
+Subject: gbk invalid
+Content-Type: text/plain; charset=gbk
+
+บร  tail ึ

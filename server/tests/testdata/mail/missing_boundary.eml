@@ -1,0 +1,5 @@
+From: a@example.test
+Subject: no boundary
+Content-Type: multipart/mixed
+
+Just text

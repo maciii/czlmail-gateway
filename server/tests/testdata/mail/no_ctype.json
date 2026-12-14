@@ -1,0 +1,371 @@
+{
+  "bodyStructure": "{\"path\":\"1\",\"type\":\"text\",\"subtype\":\"plain\",\"size\":44}",
+  "raw": {
+    "attachments": [],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyStructure": {
+      "blobId": "pefixture.1",
+      "charset": "us-ascii",
+      "cid": null,
+      "disposition": null,
+      "header:Content-Disposition:asText": null,
+      "header:Content-ID:asMessageIds": null,
+      "header:Content-Type": null,
+      "headers": [
+        {
+          "name": "From",
+          "value": " a@example.test"
+        },
+        {
+          "name": "Subject",
+          "value": " none"
+        }
+      ],
+      "language": null,
+      "location": null,
+      "name": null,
+      "partId": "1",
+      "size": 44,
+      "type": "text/plain"
+    },
+    "bodyValues": {
+      "1": {
+        "value": "UTF-8 中 without header and bad � bytes\r\n",
+        "isEncodingProblem": true,
+        "isTruncated": false
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "header:Cc:asAddresses:all": [],
+    "header:Comments:asText": null,
+    "header:Date:asDate": null,
+    "header:From:asAddresses": [
+      {
+        "name": null,
+        "email": "a@example.test"
+      }
+    ],
+    "header:List-Unsubscribe:asURLs": null,
+    "header:Message-ID:asMessageIds": null,
+    "header:Received:all": [],
+    "header:References:asMessageIds": null,
+    "header:Reply-To:asAddresses": null,
+    "header:Sender:asAddresses": null,
+    "header:Subject": " none",
+    "header:Subject:asText": "none",
+    "header:To:asGroupedAddresses": null,
+    "header:X-D1:asDate": null,
+    "header:X-D2:asDate": null,
+    "header:X-D3:asDate": null,
+    "header:X-D4:asDate": null,
+    "header:X-D5:asDate": null,
+    "header:X-D6:asDate": null,
+    "header:X-Empty": null,
+    "header:X-Folded": null,
+    "header:X-Folded:asText": null,
+    "header:X-Missing:all": [],
+    "header:X-Missing:asText": null,
+    "header:X-Utf8:asText": null,
+    "headers": [
+      {
+        "name": "From",
+        "value": " a@example.test"
+      },
+      {
+        "name": "Subject",
+        "value": " none"
+      }
+    ],
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": null,
+        "headers": [
+          {
+            "name": "From",
+            "value": " a@example.test"
+          },
+          {
+            "name": "Subject",
+            "value": " none"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 44,
+        "type": "text/plain"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 83,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": null,
+        "headers": [
+          {
+            "name": "From",
+            "value": " a@example.test"
+          },
+          {
+            "name": "Subject",
+            "value": " none"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 44,
+        "type": "text/plain"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  },
+  "structure": {
+    "attachments": [],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyStructure": {
+      "blobId": "pefixture.1",
+      "charset": "us-ascii",
+      "cid": null,
+      "disposition": null,
+      "header:Content-Disposition:asText": null,
+      "header:Content-ID:asMessageIds": null,
+      "header:Content-Type": null,
+      "headers": [
+        {
+          "name": "From",
+          "value": " a@example.test"
+        },
+        {
+          "name": "Subject",
+          "value": " none"
+        }
+      ],
+      "language": null,
+      "location": null,
+      "name": null,
+      "partId": "1",
+      "size": 44,
+      "type": "text/plain"
+    },
+    "bodyValues": {
+      "1": {
+        "value": "UTF-8 中 without header and bad � bytes\r\n",
+        "isEncodingProblem": true,
+        "isTruncated": false
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "header:Cc:asAddresses:all": [],
+    "header:Comments:asText": null,
+    "header:Date:asDate": null,
+    "header:From:asAddresses": [
+      {
+        "name": null,
+        "email": "a@example.test"
+      }
+    ],
+    "header:List-Unsubscribe:asURLs": null,
+    "header:Message-ID:asMessageIds": null,
+    "header:Received:all": [],
+    "header:References:asMessageIds": null,
+    "header:Reply-To:asAddresses": null,
+    "header:Sender:asAddresses": null,
+    "header:Subject": " none",
+    "header:Subject:asText": "none",
+    "header:To:asGroupedAddresses": null,
+    "header:X-D1:asDate": null,
+    "header:X-D2:asDate": null,
+    "header:X-D3:asDate": null,
+    "header:X-D4:asDate": null,
+    "header:X-D5:asDate": null,
+    "header:X-D6:asDate": null,
+    "header:X-Empty": null,
+    "header:X-Folded": null,
+    "header:X-Folded:asText": null,
+    "header:X-Missing:all": [],
+    "header:X-Missing:asText": null,
+    "header:X-Utf8:asText": null,
+    "headers": [
+      {
+        "name": "From",
+        "value": " a@example.test"
+      },
+      {
+        "name": "Subject",
+        "value": " none"
+      }
+    ],
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": null,
+        "headers": [
+          {
+            "name": "From",
+            "value": " a@example.test"
+          },
+          {
+            "name": "Subject",
+            "value": " none"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 44,
+        "type": "text/plain"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 83,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": null,
+        "headers": [
+          {
+            "name": "From",
+            "value": " a@example.test"
+          },
+          {
+            "name": "Subject",
+            "value": " none"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 44,
+        "type": "text/plain"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  },
+  "truncated": {
+    "attachments": [],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyValues": {
+      "1": {
+        "value": "UTF-8 中 without he",
+        "isEncodingProblem": true,
+        "isTruncated": true
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 44,
+        "type": "text/plain"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 83,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 44,
+        "type": "text/plain"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  }
+}

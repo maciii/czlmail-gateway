@@ -1,0 +1,1095 @@
+{
+  "bodyStructure": "{\"path\":\"\",\"type\":\"multipart\",\"subtype\":\"mixed\",\"params\":{\"boundary\":\"n\"},\"size\":0,\"parts\":[{\"path\":\"1\",\"type\":\"text\",\"subtype\":\"plain\",\"size\":5},{\"path\":\"2\",\"type\":\"application\",\"subtype\":\"octet-stream\",\"params\":{\"name\":\"中文名.txt\"},\"size\":4,\"disposition\":\"attachment\",\"dispParams\":{\"filename\":\"中文名.txt\"}},{\"path\":\"3\",\"type\":\"application\",\"subtype\":\"pdf\",\"params\":{\"name\":\"=?UTF-8?Q?r=C3=A9sum=C3=A9_2=2Epdf?=\"},\"size\":3,\"disposition\":\"attachment\",\"dispParams\":{\"filename\":\"UTF-8''r%C3%A9sum%C3%A9%202.pdf\"}},{\"path\":\"4\",\"type\":\"text\",\"subtype\":\"plain\",\"size\":5,\"disposition\":\"inline\"},{\"path\":\"5\",\"type\":\"image\",\"subtype\":\"jpeg\",\"params\":{\"name\":\"=?gb2312?B?zbzGrC5qcGc=?=\"},\"size\":4},{\"path\":\"6\",\"type\":\"application\",\"subtype\":\"zip\",\"size\":3,\"disposition\":\"attachment\",\"dispParams\":{\"filename\":\"Mac's 'draft'.zip\"}}]}",
+  "raw": {
+    "attachments": [
+      {
+        "blobId": "pefixture.2",
+        "charset": null,
+        "cid": null,
+        "disposition": "attachment",
+        "header:Content-Disposition:asText": "attachment; filename*0*=utf-8''%E4%B8%AD%E6; filename*1*=%96%87%E5%90%8D.txt",
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " application/octet-stream;\r\n name*0*=utf-8''%E4%B8%AD%E6%96%87;\r\n name*1*=%E5%90%8D.txt",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " application/octet-stream;\r\n name*0*=utf-8''%E4%B8%AD%E6%96%87;\r\n name*1*=%E5%90%8D.txt"
+          },
+          {
+            "name": "Content-Disposition",
+            "value": " attachment;\r\n filename*0*=utf-8''%E4%B8%AD%E6;\r\n filename*1*=%96%87%E5%90%8D.txt"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": "中文名.txt",
+        "partId": "2",
+        "size": 4,
+        "type": "application/octet-stream"
+      },
+      {
+        "blobId": "pefixture.3",
+        "charset": null,
+        "cid": null,
+        "disposition": "attachment",
+        "header:Content-Disposition:asText": "attachment; filename=\"UTF-8''r%C3%A9sum%C3%A9%202.pdf\"",
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " application/pdf; name=\"=?UTF-8?Q?r=C3=A9sum=C3=A9_2=2Epdf?=\"",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " application/pdf; name=\"=?UTF-8?Q?r=C3=A9sum=C3=A9_2=2Epdf?=\""
+          },
+          {
+            "name": "Content-Disposition",
+            "value": " attachment; filename=\"UTF-8''r%C3%A9sum%C3%A9%202.pdf\""
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": "résumé 2.pdf",
+        "partId": "3",
+        "size": 3,
+        "type": "application/pdf"
+      },
+      {
+        "blobId": "pefixture.6",
+        "charset": null,
+        "cid": null,
+        "disposition": "attachment",
+        "header:Content-Disposition:asText": "attachment; filename=\"Mac's 'draft'.zip\"",
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " application/zip",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " application/zip"
+          },
+          {
+            "name": "Content-Disposition",
+            "value": " attachment; filename=\"Mac's 'draft'.zip\""
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": "Mac's 'draft'.zip",
+        "partId": "6",
+        "size": 3,
+        "type": "application/zip"
+      }
+    ],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyStructure": {
+      "blobId": null,
+      "charset": null,
+      "cid": null,
+      "disposition": null,
+      "header:Content-Disposition:asText": null,
+      "header:Content-ID:asMessageIds": null,
+      "header:Content-Type": " multipart/mixed; boundary=n",
+      "headers": [
+        {
+          "name": "From",
+          "value": " a@example.test"
+        },
+        {
+          "name": "Subject",
+          "value": " names"
+        },
+        {
+          "name": "Content-Type",
+          "value": " multipart/mixed; boundary=n"
+        }
+      ],
+      "language": null,
+      "location": null,
+      "name": null,
+      "partId": null,
+      "size": 0,
+      "subParts": [
+        {
+          "blobId": "pefixture.1",
+          "charset": "us-ascii",
+          "cid": null,
+          "disposition": null,
+          "header:Content-Disposition:asText": null,
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " text/plain",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " text/plain"
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": null,
+          "partId": "1",
+          "size": 5,
+          "type": "text/plain"
+        },
+        {
+          "blobId": "pefixture.2",
+          "charset": null,
+          "cid": null,
+          "disposition": "attachment",
+          "header:Content-Disposition:asText": "attachment; filename*0*=utf-8''%E4%B8%AD%E6; filename*1*=%96%87%E5%90%8D.txt",
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " application/octet-stream;\r\n name*0*=utf-8''%E4%B8%AD%E6%96%87;\r\n name*1*=%E5%90%8D.txt",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " application/octet-stream;\r\n name*0*=utf-8''%E4%B8%AD%E6%96%87;\r\n name*1*=%E5%90%8D.txt"
+            },
+            {
+              "name": "Content-Disposition",
+              "value": " attachment;\r\n filename*0*=utf-8''%E4%B8%AD%E6;\r\n filename*1*=%96%87%E5%90%8D.txt"
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": "中文名.txt",
+          "partId": "2",
+          "size": 4,
+          "type": "application/octet-stream"
+        },
+        {
+          "blobId": "pefixture.3",
+          "charset": null,
+          "cid": null,
+          "disposition": "attachment",
+          "header:Content-Disposition:asText": "attachment; filename=\"UTF-8''r%C3%A9sum%C3%A9%202.pdf\"",
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " application/pdf; name=\"=?UTF-8?Q?r=C3=A9sum=C3=A9_2=2Epdf?=\"",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " application/pdf; name=\"=?UTF-8?Q?r=C3=A9sum=C3=A9_2=2Epdf?=\""
+            },
+            {
+              "name": "Content-Disposition",
+              "value": " attachment; filename=\"UTF-8''r%C3%A9sum%C3%A9%202.pdf\""
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": "résumé 2.pdf",
+          "partId": "3",
+          "size": 3,
+          "type": "application/pdf"
+        },
+        {
+          "blobId": "pefixture.4",
+          "charset": "us-ascii",
+          "cid": null,
+          "disposition": "inline",
+          "header:Content-Disposition:asText": "inline",
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " text/plain; name*=iso-8859-1'de'Gr%FC%DFe.txt",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " text/plain; name*=iso-8859-1'de'Gr%FC%DFe.txt"
+            },
+            {
+              "name": "Content-Disposition",
+              "value": " inline"
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": null,
+          "partId": "4",
+          "size": 5,
+          "type": "text/plain"
+        },
+        {
+          "blobId": "pefixture.5",
+          "charset": null,
+          "cid": null,
+          "disposition": null,
+          "header:Content-Disposition:asText": null,
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " image/jpeg; name=\"=?gb2312?B?zbzGrC5qcGc=?=\"",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " image/jpeg; name=\"=?gb2312?B?zbzGrC5qcGc=?=\""
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": "图片.jpg",
+          "partId": "5",
+          "size": 4,
+          "type": "image/jpeg"
+        },
+        {
+          "blobId": "pefixture.6",
+          "charset": null,
+          "cid": null,
+          "disposition": "attachment",
+          "header:Content-Disposition:asText": "attachment; filename=\"Mac's 'draft'.zip\"",
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " application/zip",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " application/zip"
+            },
+            {
+              "name": "Content-Disposition",
+              "value": " attachment; filename=\"Mac's 'draft'.zip\""
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": "Mac's 'draft'.zip",
+          "partId": "6",
+          "size": 3,
+          "type": "application/zip"
+        }
+      ],
+      "type": "multipart/mixed"
+    },
+    "bodyValues": {
+      "1": {
+        "value": "names",
+        "isEncodingProblem": false,
+        "isTruncated": false
+      },
+      "4": {
+        "value": "latin",
+        "isEncodingProblem": false,
+        "isTruncated": false
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "header:Cc:asAddresses:all": [],
+    "header:Comments:asText": null,
+    "header:Date:asDate": null,
+    "header:From:asAddresses": [
+      {
+        "name": null,
+        "email": "a@example.test"
+      }
+    ],
+    "header:List-Unsubscribe:asURLs": null,
+    "header:Message-ID:asMessageIds": null,
+    "header:Received:all": [],
+    "header:References:asMessageIds": null,
+    "header:Reply-To:asAddresses": null,
+    "header:Sender:asAddresses": null,
+    "header:Subject": " names",
+    "header:Subject:asText": "names",
+    "header:To:asGroupedAddresses": null,
+    "header:X-D1:asDate": null,
+    "header:X-D2:asDate": null,
+    "header:X-D3:asDate": null,
+    "header:X-D4:asDate": null,
+    "header:X-D5:asDate": null,
+    "header:X-D6:asDate": null,
+    "header:X-Empty": null,
+    "header:X-Folded": null,
+    "header:X-Folded:asText": null,
+    "header:X-Missing:all": [],
+    "header:X-Missing:asText": null,
+    "header:X-Utf8:asText": null,
+    "headers": [
+      {
+        "name": "From",
+        "value": " a@example.test"
+      },
+      {
+        "name": "Subject",
+        "value": " names"
+      },
+      {
+        "name": "Content-Type",
+        "value": " multipart/mixed; boundary=n"
+      }
+    ],
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 5,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.4",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": "inline",
+        "header:Content-Disposition:asText": "inline",
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; name*=iso-8859-1'de'Gr%FC%DFe.txt",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; name*=iso-8859-1'de'Gr%FC%DFe.txt"
+          },
+          {
+            "name": "Content-Disposition",
+            "value": " inline"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "4",
+        "size": 5,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.5",
+        "charset": null,
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " image/jpeg; name=\"=?gb2312?B?zbzGrC5qcGc=?=\"",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " image/jpeg; name=\"=?gb2312?B?zbzGrC5qcGc=?=\""
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": "图片.jpg",
+        "partId": "5",
+        "size": 4,
+        "type": "image/jpeg"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 796,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 5,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.4",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": "inline",
+        "header:Content-Disposition:asText": "inline",
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; name*=iso-8859-1'de'Gr%FC%DFe.txt",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; name*=iso-8859-1'de'Gr%FC%DFe.txt"
+          },
+          {
+            "name": "Content-Disposition",
+            "value": " inline"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "4",
+        "size": 5,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.5",
+        "charset": null,
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " image/jpeg; name=\"=?gb2312?B?zbzGrC5qcGc=?=\"",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " image/jpeg; name=\"=?gb2312?B?zbzGrC5qcGc=?=\""
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": "图片.jpg",
+        "partId": "5",
+        "size": 4,
+        "type": "image/jpeg"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  },
+  "structure": {
+    "attachments": [
+      {
+        "blobId": "pefixture.2",
+        "charset": null,
+        "cid": null,
+        "disposition": "attachment",
+        "header:Content-Disposition:asText": "attachment; filename*0*=utf-8''%E4%B8%AD%E6; filename*1*=%96%87%E5%90%8D.txt",
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " application/octet-stream;\r\n name*0*=utf-8''%E4%B8%AD%E6%96%87;\r\n name*1*=%E5%90%8D.txt",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " application/octet-stream;\r\n name*0*=utf-8''%E4%B8%AD%E6%96%87;\r\n name*1*=%E5%90%8D.txt"
+          },
+          {
+            "name": "Content-Disposition",
+            "value": " attachment;\r\n filename*0*=utf-8''%E4%B8%AD%E6;\r\n filename*1*=%96%87%E5%90%8D.txt"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": "中文名.txt",
+        "partId": "2",
+        "size": 4,
+        "type": "application/octet-stream"
+      },
+      {
+        "blobId": "pefixture.3",
+        "charset": null,
+        "cid": null,
+        "disposition": "attachment",
+        "header:Content-Disposition:asText": "attachment; filename=\"UTF-8''r%C3%A9sum%C3%A9%202.pdf\"",
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " application/pdf; name=\"=?UTF-8?Q?r=C3=A9sum=C3=A9_2=2Epdf?=\"",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " application/pdf; name=\"=?UTF-8?Q?r=C3=A9sum=C3=A9_2=2Epdf?=\""
+          },
+          {
+            "name": "Content-Disposition",
+            "value": " attachment; filename=\"UTF-8''r%C3%A9sum%C3%A9%202.pdf\""
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": "résumé 2.pdf",
+        "partId": "3",
+        "size": 3,
+        "type": "application/pdf"
+      },
+      {
+        "blobId": "pefixture.6",
+        "charset": null,
+        "cid": null,
+        "disposition": "attachment",
+        "header:Content-Disposition:asText": "attachment; filename=\"Mac's 'draft'.zip\"",
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " application/zip",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " application/zip"
+          },
+          {
+            "name": "Content-Disposition",
+            "value": " attachment; filename=\"Mac's 'draft'.zip\""
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": "Mac's 'draft'.zip",
+        "partId": "6",
+        "size": 3,
+        "type": "application/zip"
+      }
+    ],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyStructure": {
+      "blobId": null,
+      "charset": null,
+      "cid": null,
+      "disposition": null,
+      "header:Content-Disposition:asText": null,
+      "header:Content-ID:asMessageIds": null,
+      "header:Content-Type": " multipart/mixed; boundary=n",
+      "headers": [
+        {
+          "name": "From",
+          "value": " a@example.test"
+        },
+        {
+          "name": "Subject",
+          "value": " names"
+        },
+        {
+          "name": "Content-Type",
+          "value": " multipart/mixed; boundary=n"
+        }
+      ],
+      "language": null,
+      "location": null,
+      "name": null,
+      "partId": null,
+      "size": 0,
+      "subParts": [
+        {
+          "blobId": "pefixture.1",
+          "charset": "us-ascii",
+          "cid": null,
+          "disposition": null,
+          "header:Content-Disposition:asText": null,
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " text/plain",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " text/plain"
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": null,
+          "partId": "1",
+          "size": 5,
+          "type": "text/plain"
+        },
+        {
+          "blobId": "pefixture.2",
+          "charset": null,
+          "cid": null,
+          "disposition": "attachment",
+          "header:Content-Disposition:asText": "attachment; filename*0*=utf-8''%E4%B8%AD%E6; filename*1*=%96%87%E5%90%8D.txt",
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " application/octet-stream;\r\n name*0*=utf-8''%E4%B8%AD%E6%96%87;\r\n name*1*=%E5%90%8D.txt",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " application/octet-stream;\r\n name*0*=utf-8''%E4%B8%AD%E6%96%87;\r\n name*1*=%E5%90%8D.txt"
+            },
+            {
+              "name": "Content-Disposition",
+              "value": " attachment;\r\n filename*0*=utf-8''%E4%B8%AD%E6;\r\n filename*1*=%96%87%E5%90%8D.txt"
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": "中文名.txt",
+          "partId": "2",
+          "size": 4,
+          "type": "application/octet-stream"
+        },
+        {
+          "blobId": "pefixture.3",
+          "charset": null,
+          "cid": null,
+          "disposition": "attachment",
+          "header:Content-Disposition:asText": "attachment; filename=\"UTF-8''r%C3%A9sum%C3%A9%202.pdf\"",
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " application/pdf; name=\"=?UTF-8?Q?r=C3=A9sum=C3=A9_2=2Epdf?=\"",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " application/pdf; name=\"=?UTF-8?Q?r=C3=A9sum=C3=A9_2=2Epdf?=\""
+            },
+            {
+              "name": "Content-Disposition",
+              "value": " attachment; filename=\"UTF-8''r%C3%A9sum%C3%A9%202.pdf\""
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": "résumé 2.pdf",
+          "partId": "3",
+          "size": 3,
+          "type": "application/pdf"
+        },
+        {
+          "blobId": "pefixture.4",
+          "charset": "us-ascii",
+          "cid": null,
+          "disposition": "inline",
+          "header:Content-Disposition:asText": "inline",
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " text/plain; name*=iso-8859-1'de'Gr%FC%DFe.txt",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " text/plain; name*=iso-8859-1'de'Gr%FC%DFe.txt"
+            },
+            {
+              "name": "Content-Disposition",
+              "value": " inline"
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": null,
+          "partId": "4",
+          "size": 5,
+          "type": "text/plain"
+        },
+        {
+          "blobId": "pefixture.5",
+          "charset": null,
+          "cid": null,
+          "disposition": null,
+          "header:Content-Disposition:asText": null,
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " image/jpeg; name=\"=?gb2312?B?zbzGrC5qcGc=?=\"",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " image/jpeg; name=\"=?gb2312?B?zbzGrC5qcGc=?=\""
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": "图片.jpg",
+          "partId": "5",
+          "size": 4,
+          "type": "image/jpeg"
+        },
+        {
+          "blobId": "pefixture.6",
+          "charset": null,
+          "cid": null,
+          "disposition": "attachment",
+          "header:Content-Disposition:asText": "attachment; filename=\"Mac's 'draft'.zip\"",
+          "header:Content-ID:asMessageIds": null,
+          "header:Content-Type": " application/zip",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": " application/zip"
+            },
+            {
+              "name": "Content-Disposition",
+              "value": " attachment; filename=\"Mac's 'draft'.zip\""
+            }
+          ],
+          "language": null,
+          "location": null,
+          "name": "Mac's 'draft'.zip",
+          "partId": "6",
+          "size": 3,
+          "type": "application/zip"
+        }
+      ],
+      "type": "multipart/mixed"
+    },
+    "bodyValues": {
+      "1": {
+        "value": "names",
+        "isEncodingProblem": false,
+        "isTruncated": false
+      },
+      "4": {
+        "value": "latin",
+        "isEncodingProblem": false,
+        "isTruncated": false
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "header:Cc:asAddresses:all": [],
+    "header:Comments:asText": null,
+    "header:Date:asDate": null,
+    "header:From:asAddresses": [
+      {
+        "name": null,
+        "email": "a@example.test"
+      }
+    ],
+    "header:List-Unsubscribe:asURLs": null,
+    "header:Message-ID:asMessageIds": null,
+    "header:Received:all": [],
+    "header:References:asMessageIds": null,
+    "header:Reply-To:asAddresses": null,
+    "header:Sender:asAddresses": null,
+    "header:Subject": " names",
+    "header:Subject:asText": "names",
+    "header:To:asGroupedAddresses": null,
+    "header:X-D1:asDate": null,
+    "header:X-D2:asDate": null,
+    "header:X-D3:asDate": null,
+    "header:X-D4:asDate": null,
+    "header:X-D5:asDate": null,
+    "header:X-D6:asDate": null,
+    "header:X-Empty": null,
+    "header:X-Folded": null,
+    "header:X-Folded:asText": null,
+    "header:X-Missing:all": [],
+    "header:X-Missing:asText": null,
+    "header:X-Utf8:asText": null,
+    "headers": [
+      {
+        "name": "From",
+        "value": " a@example.test"
+      },
+      {
+        "name": "Subject",
+        "value": " names"
+      },
+      {
+        "name": "Content-Type",
+        "value": " multipart/mixed; boundary=n"
+      }
+    ],
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 5,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.4",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": "inline",
+        "header:Content-Disposition:asText": "inline",
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; name*=iso-8859-1'de'Gr%FC%DFe.txt",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; name*=iso-8859-1'de'Gr%FC%DFe.txt"
+          },
+          {
+            "name": "Content-Disposition",
+            "value": " inline"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "4",
+        "size": 5,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.5",
+        "charset": null,
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " image/jpeg; name=\"=?gb2312?B?zbzGrC5qcGc=?=\"",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " image/jpeg; name=\"=?gb2312?B?zbzGrC5qcGc=?=\""
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": "图片.jpg",
+        "partId": "5",
+        "size": 4,
+        "type": "image/jpeg"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 796,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 5,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.4",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": "inline",
+        "header:Content-Disposition:asText": "inline",
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " text/plain; name*=iso-8859-1'de'Gr%FC%DFe.txt",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " text/plain; name*=iso-8859-1'de'Gr%FC%DFe.txt"
+          },
+          {
+            "name": "Content-Disposition",
+            "value": " inline"
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "4",
+        "size": 5,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.5",
+        "charset": null,
+        "cid": null,
+        "disposition": null,
+        "header:Content-Disposition:asText": null,
+        "header:Content-ID:asMessageIds": null,
+        "header:Content-Type": " image/jpeg; name=\"=?gb2312?B?zbzGrC5qcGc=?=\"",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": " image/jpeg; name=\"=?gb2312?B?zbzGrC5qcGc=?=\""
+          }
+        ],
+        "language": null,
+        "location": null,
+        "name": "图片.jpg",
+        "partId": "5",
+        "size": 4,
+        "type": "image/jpeg"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  },
+  "truncated": {
+    "attachments": [
+      {
+        "blobId": "pefixture.2",
+        "charset": null,
+        "cid": null,
+        "disposition": "attachment",
+        "language": null,
+        "location": null,
+        "name": "中文名.txt",
+        "partId": "2",
+        "size": 4,
+        "type": "application/octet-stream"
+      },
+      {
+        "blobId": "pefixture.3",
+        "charset": null,
+        "cid": null,
+        "disposition": "attachment",
+        "language": null,
+        "location": null,
+        "name": "résumé 2.pdf",
+        "partId": "3",
+        "size": 3,
+        "type": "application/pdf"
+      },
+      {
+        "blobId": "pefixture.6",
+        "charset": null,
+        "cid": null,
+        "disposition": "attachment",
+        "language": null,
+        "location": null,
+        "name": "Mac's 'draft'.zip",
+        "partId": "6",
+        "size": 3,
+        "type": "application/zip"
+      }
+    ],
+    "bcc": null,
+    "blobId": "mefixture",
+    "bodyValues": {
+      "1": {
+        "value": "names",
+        "isEncodingProblem": false,
+        "isTruncated": false
+      },
+      "4": {
+        "value": "latin",
+        "isEncodingProblem": false,
+        "isTruncated": false
+      }
+    },
+    "cc": null,
+    "from": null,
+    "hasAttachment": false,
+    "htmlBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 5,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.4",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": "inline",
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "4",
+        "size": 5,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.5",
+        "charset": null,
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": "图片.jpg",
+        "partId": "5",
+        "size": 4,
+        "type": "image/jpeg"
+      }
+    ],
+    "id": "efixture",
+    "inReplyTo": null,
+    "keywords": {
+      "$seen": true
+    },
+    "mailboxIds": {
+      "mfixture": true
+    },
+    "messageId": null,
+    "preview": "",
+    "receivedAt": "2026-02-03T04:05:06Z",
+    "references": null,
+    "replyTo": null,
+    "sender": null,
+    "sentAt": null,
+    "size": 796,
+    "subject": "",
+    "textBody": [
+      {
+        "blobId": "pefixture.1",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "1",
+        "size": 5,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.4",
+        "charset": "us-ascii",
+        "cid": null,
+        "disposition": "inline",
+        "language": null,
+        "location": null,
+        "name": null,
+        "partId": "4",
+        "size": 5,
+        "type": "text/plain"
+      },
+      {
+        "blobId": "pefixture.5",
+        "charset": null,
+        "cid": null,
+        "disposition": null,
+        "language": null,
+        "location": null,
+        "name": "图片.jpg",
+        "partId": "5",
+        "size": 4,
+        "type": "image/jpeg"
+      }
+    ],
+    "threadId": "tfixture",
+    "to": null
+  }
+}

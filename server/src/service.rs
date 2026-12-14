@@ -4,6 +4,7 @@ pub mod audit;
 pub mod audit_mask;
 pub mod errors;
 pub mod invalidation;
+pub mod mail;
 pub mod mailindex;
 pub mod masterkey;
 pub mod metrics;

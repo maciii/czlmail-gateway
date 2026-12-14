@@ -23,6 +23,7 @@ axum = "0.8.9"
 base64 = "0.23.1"
 bytes = "1.12.2"
 chrono = { version = "0.4.46", default-features = false, features = ["std", "clock", "serde"] }
+encoding_rs = "0.8.44"
 form_urlencoded = "1.2.3"
 futures-util = "0.3.34"
 getrandom = "0.4.4"
