@@ -1,10 +1,6 @@
-# Go
-/czlmail-gateway
-/czlmail-gateway.exe
+# 构建产物 (server/target 由 server/.gitignore 忽略)
 /gateway
 /gateway.exe
-*.test
-*.out
 
 # 本地数据与凭据
 /data/
