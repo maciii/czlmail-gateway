@@ -7,7 +7,7 @@ use zeroize::Zeroizing;
 
 const MAX_BODY:usize=256*1024;
 const HEX:&[u8;16]=b"0123456789ABCDEF";
-pub(super) fn form(items:&[(&str,&[u8])])->Zeroizing<Vec<u8>>{
+pub(crate) fn form(items:&[(&str,&[u8])])->Zeroizing<Vec<u8>>{
     let mut out=Zeroizing::new(Vec::new());
     for (i,(name,value)) in items.iter().enumerate(){
         if i!=0{out.push(b'&');}
@@ -148,4 +148,23 @@ pub(super) fn gmail_send(token:&str,raw:&[u8],thread:Option<&str>)->Result<(),Er
         return Err(Error::Uncertain);
     }
     Ok(())
+}
+
+pub(crate) fn gmail_profile_email(token:&str)->Result<String,Error>{
+    if token.is_empty()||token.len()>16_384||!token.bytes().all(|b|(0x21..=0x7e).contains(&b)){
+        return Err(Error::Protocol);
+    }
+    let endpoint=Endpoint{host:"gmail.googleapis.com".into(),port:443,security:Security::ImplicitTls,
+        username:String::new(),password:Zeroizing::new(Vec::new()),private_addresses:false};
+    let mut pipe=Pipe::connect(&endpoint)?;
+    let head=Zeroizing::new(format!(
+        "GET /gmail/v1/users/me/profile HTTP/1.1\r\nHost: gmail.googleapis.com\r\nConnection: close\r\nAccept: application/json\r\nAuthorization: Bearer {token}\r\n\r\n"));
+    pipe.write_all(head.as_bytes()).and_then(|_|pipe.flush()).map_err(|_|Error::Transport)?;
+    let (code,body)=response(&mut BufReader::new(pipe))?;
+    if code!=200{return Err(Error::Authentication);}
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all="camelCase")]
+    struct Profile{email_address:String}
+    let email:Profile=serde_json::from_slice(&body).map_err(|_|Error::Protocol)?;
+    Ok(email.email_address.to_ascii_lowercase())
 }

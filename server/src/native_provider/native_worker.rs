@@ -15,7 +15,7 @@ pub(crate) fn initial_status(when:DateTime<Utc>)->Status{
 fn value(state:&str,code:i64,progress:Option<(i64,i64)>,when:DateTime<Utc>)->Status{
     Status{state:state.into(),since_utc:when.to_rfc3339_opts(SecondsFormat::Nanos,true),code,progress}
 }
-struct Signal{stop:bool,status:Status}
+struct Signal{stop:bool,status:Status,sequence:u64}
 struct Control{signal:Mutex<Signal>,wake:Condvar,stop_io:Arc<AtomicBool>}
 impl Control{
     fn stopped(&self)->bool{self.signal.lock().map_or(true,|s|s.stop)}
@@ -34,7 +34,8 @@ impl Control{
     }
     fn wait(&self,d:Duration)->bool{
         let Ok(s)=self.signal.lock() else{return false;};
-        self.wake.wait_timeout_while(s,d,|s|!s.stop).is_ok_and(|(s,_)|!s.stop)
+        let baseline=s.sequence;
+        self.wake.wait_timeout_while(s,d,|s|!s.stop&&s.sequence==baseline).is_ok_and(|(s,_)|!s.stop)
     }
 }
 struct Slot{control:Arc<Control>,joined:Mutex<Option<JoinHandle<()>>>}
@@ -43,7 +44,7 @@ pub(crate) struct Worker{slot:Arc<Slot>}
 pub(crate) struct Activate{slot:Arc<Slot>}
 impl Worker{
     pub(crate) fn dormant(when:DateTime<Utc>)->(Self,Activate){
-        let control=Arc::new(Control{signal:Mutex::new(Signal{stop:false,status:initial_status(when)}),wake:Condvar::new(),stop_io:Arc::new(AtomicBool::new(false))});
+        let control=Arc::new(Control{signal:Mutex::new(Signal{stop:false,status:initial_status(when),sequence:0}),wake:Condvar::new(),stop_io:Arc::new(AtomicBool::new(false))});
         let slot=Arc::new(Slot{control,joined:Mutex::new(None)});
         (Self{slot:slot.clone()},Activate{slot})
     }
@@ -67,6 +68,10 @@ impl FixtureWorker for Worker{
         if slot.as_ref().is_some_and(|t|!t.is_finished()){return false;}
         if let Some(task)=slot.take(){let _=task.join();}
         true
+    }
+    fn wake(&self){
+        if let Ok(mut signal)=self.slot.control.signal.lock(){signal.sequence=signal.sequence.wrapping_add(1);}
+        self.slot.control.wake.notify_all();
     }
     fn observed_status(&self)->Option<Status>{
         self.slot.control.signal.try_lock().ok().map(|s|s.status.clone())

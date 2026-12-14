@@ -46,18 +46,20 @@ impl Owner{
     }
 }
 #[derive(Clone)]
-pub struct NativePorts(Arc<Mutex<Owner>>);
+pub struct NativePorts(Arc<Mutex<Owner>>,Arc<std::sync::atomic::AtomicBool>);
 impl NativePorts{
     pub(crate) fn new(account:String,index:Connection,provider:NativeAccount,events:ScopedEventEmitter,
         journal:super::Journal
     )->Self{
-        Self(Arc::new(Mutex::new(Owner{account,index,provider,events,journal,keyword_attempt:None,submission_attempt:None})))
+        Self(Arc::new(Mutex::new(Owner{account,index,provider,events,journal,keyword_attempt:None,submission_attempt:None})),Arc::new(std::sync::atomic::AtomicBool::new(false)))
     }
     fn owner(&self)->Result<MutexGuard<'_,Owner>,ProviderError>{
-        self.0.try_lock().map_err(|e|match e{
+        let mut owner=self.0.try_lock().map_err(|e|match e{
             TryLockError::WouldBlock=>ProviderError::Busy,
             TryLockError::Poisoned(_)=>ProviderError::Protocol,
-        })
+        })?;
+        if self.1.swap(false,std::sync::atomic::Ordering::AcqRel){owner.provider.close();}
+        Ok(owner)
     }
 
     /// Compare a real native read-only UID snapshot with the exact owned
@@ -118,6 +120,13 @@ impl NativePorts{
         self.owner()?.provider.attach_stop(stop)
     }
     pub(crate) fn is_gmail(&self)->Result<bool,ProviderError>{Ok(self.owner()?.provider.is_gmail())}
+    pub(crate) fn reauthorized(&self){
+        self.1.store(true,std::sync::atomic::Ordering::Release);
+        if let Ok(mut current)=self.0.try_lock(){
+            current.provider.close();
+            self.1.store(false,std::sync::atomic::Ordering::Release);
+        }
+    }
     pub(crate) fn has_smtp(&self)->Result<bool,ProviderError>{Ok(self.owner()?.provider.has_smtp())}
     pub(super) fn close_worker_session(&self){
         if let Ok(mut owner)=self.0.lock(){owner.provider.close();}

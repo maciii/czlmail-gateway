@@ -2,8 +2,8 @@
 //! existing active Rust lease, matching Go catalogue owner, and an explicit
 //! launch permit. The candidate CLI does not start any providers.
 mod provider_policy;
-mod oauth_https;
-mod oauth_access;
+pub(crate) mod oauth_https;
+pub(crate) mod oauth_access;
 mod provider_journal;
 pub(crate) use provider_journal::Journal;
 mod tls_provider;

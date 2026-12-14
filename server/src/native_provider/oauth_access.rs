@@ -149,3 +149,101 @@ pub(super) fn xoauth(user:&str,token:&str)->Result<Zeroizing<Vec<u8>>,Error>{
     frame.extend_from_slice(b"\x01\x01");
     Ok(frame)
 }
+
+#[derive(Deserialize)]
+struct CodeReply{
+    access_token:String,refresh_token:String,expires_in:i64,token_type:String,
+    #[serde(default)] scope:String,
+    #[serde(default)] id_token:String,
+}
+impl Drop for CodeReply{
+    fn drop(&mut self){self.access_token.zeroize();self.refresh_token.zeroize();self.id_token.zeroize();}
+}
+#[derive(Deserialize)]
+struct Claims{
+    aud:String,iss:String,tid:String,exp:i64,
+    #[serde(default)] email:String,
+    #[serde(default)] preferred_username:String,
+    #[serde(default)] oid:String,
+}
+fn outlook_claims(jwt:&str,client:&str,tenant:&str,now:DateTime<Utc>)->Result<Claims,Error>{
+    use base64::{Engine,engine::general_purpose::URL_SAFE_NO_PAD};
+    // This token is obtained directly from the pinned HTTPS token endpoint
+    // with one-use code and PKCE; no token supplied by the browser is trusted.
+    // The audience, issuer, tenant and time claims still must match discovery.
+    if jwt.len()>32_768{return Err(Error::Authentication);}
+    let mut fields=jwt.split('.');
+    let typ=fields.next().filter(|s|!s.is_empty()).ok_or(Error::Authentication)?;
+    let payload=fields.next().ok_or(Error::Authentication)?;
+    let signed=fields.next().filter(|s|!s.is_empty()).ok_or(Error::Authentication)?;
+    if fields.next().is_some()||!typ.bytes().chain(signed.bytes()).all(|b|b.is_ascii_alphanumeric()||b"-_".contains(&b)){
+        return Err(Error::Authentication);
+    }
+    let plain=Zeroizing::new(URL_SAFE_NO_PAD.decode(payload).map_err(|_|Error::Authentication)?);
+    let parsed:Claims=serde_json::from_slice(&plain).map_err(|_|Error::Authentication)?;
+    let is_guid=|v:&str|v.len()==36&&v.bytes().all(|b|b.is_ascii_hexdigit()||b==b'-');
+    if parsed.aud!=client||!is_guid(&parsed.tid)||parsed.iss!=format!("https://login.microsoftonline.com/{}/v2.0",parsed.tid)
+        ||parsed.exp<=now.timestamp()||parsed.exp>now.timestamp().saturating_add(86_400)
+        ||(is_guid(tenant)&&!tenant.eq_ignore_ascii_case(&parsed.tid)){
+        return Err(Error::Authentication);
+    }
+    Ok(parsed)
+}
+pub(crate) struct NewGrant{
+    pub encoded:Zeroizing<Vec<u8>>,pub login:String,pub personal:bool,pub address_confirmed:bool,
+}
+fn consumer_login(value:&str)->bool{
+    let Some((_,domain))=value.split_once('@')else{return false;};
+    let domain=domain.to_ascii_lowercase();
+    if matches!(domain.as_str(),"msn.com"|"windowslive.com"|"passport.com"){return true;}
+    for stem in ["outlook.","hotmail.","live."]{
+        if let Some(rest)=domain.strip_prefix(stem){
+            let labels=rest.split('.').collect::<Vec<_>>();
+            if labels.len()<=2&&labels.iter().all(|v|!v.is_empty()&&v.len()<=3){return true;}
+        }
+    }
+    false
+}
+pub(crate) fn exchange_reauth(
+    provider:&str,client:&str,secret_bytes:&[u8],tenant:&str,redirect:&str,code:&str,verifier:&str,
+    expected_login:&str,now:DateTime<Utc>,
+)->Result<NewGrant,Error>{
+    let microsoft=provider=="microsoft";
+    if !microsoft&&provider!="google"||!secret(client)||!secret(code)||!secret(verifier)||!(43..=128).contains(&verifier.len())
+        ||secret_bytes.is_empty()||secret_bytes.len()>1024||!redirect.starts_with("https://")&&
+            !redirect.starts_with("http://127.0.0.1:")&&!redirect.starts_with("http://localhost:"){
+        return Err(Error::Authentication);
+    }
+    let tenant=if tenant.is_empty(){"common"}else{tenant};
+    let (host,path)=if microsoft{
+        if tenant.len()>64||!tenant.bytes().all(|b|b.is_ascii_alphanumeric()||b".-".contains(&b)){return Err(Error::Address);}
+        ("login.microsoftonline.com",format!("/{tenant}/oauth2/v2.0/token"))
+    }else{("oauth2.googleapis.com","/token".into())};
+    let form=oauth_https::form(&[("grant_type",b"authorization_code"),("client_id",client.as_bytes()),
+        ("client_secret",secret_bytes),("redirect_uri",redirect.as_bytes()),("code",code.as_bytes()),
+        ("code_verifier",verifier.as_bytes())]);
+    let (status,plain)=oauth_https::post(host,&path,&form)?;
+    if !(200..300).contains(&status){return Err(Error::Authentication);}
+    let mut tokens:CodeReply=serde_json::from_slice(&plain).map_err(|_|Error::Protocol)?;
+    if !secret(&tokens.access_token)||!secret(&tokens.refresh_token)||!tokens.token_type.eq_ignore_ascii_case("bearer")
+        ||!(1..=2_678_400).contains(&tokens.expires_in){return Err(Error::Authentication);}
+    if !tokens.scope.is_empty(){
+        let valid=if microsoft{Provider::Microsoft.allows_imap(&tokens.scope)&&addr_scope(&tokens.scope,"SMTP.Send")}
+            else{Provider::Google.allows_imap(&tokens.scope)};
+        if !valid{return Err(Error::Authentication);}
+    }
+    let (actual,diagnostic,personal)=if microsoft{
+        let identity=outlook_claims(&tokens.id_token,client,tenant,now)?;
+        let actual=if identity.email.is_empty(){identity.preferred_username.clone()}else{identity.email.clone()};
+        let personal=identity.tid=="9188040d-6c67-4c5b-b112-36a304b66dad";
+        (actual,Some(serde_json::json!({"email":identity.email,"preferredUsername":identity.preferred_username,
+            "tid":identity.tid,"oid":identity.oid})),personal)
+    }else{(oauth_https::gmail_profile_email(&tokens.access_token)?,None,false)};
+    if actual.is_empty()||!expected_login.is_empty()&&!actual.eq_ignore_ascii_case(expected_login){return Err(Error::Account);}
+    let expiry=now.checked_add_signed(Duration::seconds(tokens.expires_in)).ok_or(Error::Protocol)?;
+    let grant=Grant{access_token:std::mem::take(&mut tokens.access_token),refresh_token:std::mem::take(&mut tokens.refresh_token),
+        expiry:expiry.to_rfc3339_opts(SecondsFormat::Nanos,true),scope:std::mem::take(&mut tokens.scope),account:diagnostic};
+    let encoded=Zeroizing::new(serde_json::to_vec(&grant).map_err(|_|Error::Protocol)?);
+    let address_confirmed=!personal||consumer_login(&actual);
+    Ok(NewGrant{encoded,login:actual,personal,address_confirmed})
+}

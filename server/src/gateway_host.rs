@@ -33,6 +33,7 @@ use crate::maintenance::TASKS;
 pub trait FixtureWorker {
     fn stop_and_poll(&mut self)->bool;
     fn observed_status(&self)->Option<Status>{None}
+    fn wake(&self){}
 }
 struct Worker{
     lease:RunnerLease,
@@ -287,6 +288,16 @@ impl<A:Authenticator> DetachedHost<A>{
             && let Some(operation)=crate::protocol::admin_accounts::oauth_app_operation(&req){
             let response=accts.route_oauth_app(&req,operation,now);
             return OwnedReply::Response(crate::protocol::owned_response(response));
+        }
+        #[cfg(feature="provider-source")]
+        if let Some(accts)=&self.admin_accounts
+            && let Some(route)=crate::protocol::admin_accounts::reauth_route(&req){
+            let (reply,changed)=accts.route_reauth(&req,route,now);
+            if let Some(account)=changed.as_deref()&&let Some(worker)=self.workers.get(account){
+                if let Some(port)=worker.native.as_ref(){port.reauthorized();}
+                worker.owner.wake();
+            }
+            return OwnedReply::Response(crate::protocol::owned_response(reply));
         }
         use crate::protocol::application::{DetachedRequestTarget as T,classify_detached_request};
         let result=match classify_detached_request(&req){
