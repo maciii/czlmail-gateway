@@ -70,15 +70,14 @@ fn push_quantum(out: &mut Vec<u8>, q: &[u8; 4], n: usize) {
 /// single character is left over (it cannot carry a byte).
 pub(super) fn decode_base64_clean(clean: &[u8]) -> (Vec<u8>, bool) {
     let mut out = Vec::with_capacity(clean.len() / 4 * 3 + 2);
-    let mut chunks = clean.chunks_exact(4);
-    for c in &mut chunks {
+    let (chunks, rest) = clean.as_chunks::<4>();
+    for c in chunks {
         let mut q = [0u8; 4];
         for (d, s) in q.iter_mut().zip(c) {
             *d = b64_value(*s).unwrap_or(0);
         }
         push_quantum(&mut out, &q, 4);
     }
-    let rest = chunks.remainder();
     match rest.len() {
         0 => (out, true),
         1 => (out, false),
@@ -608,10 +607,7 @@ pub(super) fn decode_header(header: &[u8]) -> Result<Vec<u8>, WordError> {
     let mut buf = header[..i].to_vec();
     let mut header = &header[i..];
     let mut between_words = false;
-    loop {
-        let Some(start) = find(header, b"=?") else {
-            break;
-        };
+    while let Some(start) = find(header, b"=?") {
         let mut cur = start + 2;
         let Some(i) = header[cur..].iter().position(|&c| c == b'?') else {
             break;
@@ -650,7 +646,7 @@ pub(super) fn decode_header(header: &[u8]) -> Result<Vec<u8>, WordError> {
 }
 
 fn needs_encoding(s: &str) -> bool {
-    s.chars().any(|c| (c < ' ' || c > '~') && c != '\t')
+    s.chars().any(|c| !(' '..='~').contains(&c) && c != '\t')
 }
 
 const MAX_CONTENT_LEN: usize = 75 - "=?UTF-8?q?".len() - "?=".len();

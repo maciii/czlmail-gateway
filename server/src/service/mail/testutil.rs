@@ -163,10 +163,9 @@ impl FakeUpstream {
         for k in keywords {
             kw.set(k.to_lowercase());
         }
-        let has_attachment = super::body::build_body(Some(rm.root.clone()))
+        let has_attachment = !super::body::build_body(Some(rm.root.clone()))
             .attachments
-            .len()
-            > 0;
+            .is_empty();
         let mut e = IndexEmail {
             message_id: msg_ids(&unfold(&get("Message-ID")))
                 .into_iter()
@@ -505,10 +504,13 @@ impl Upstream for FakeUpstream {
     fn close(&self) {}
 }
 
+/// What a lookup answers.
+type Lookup = (Option<Handle>, Option<UpstreamError>);
+
 /// The test's upstream manager: one account, its upstream and status.
 #[derive(Default)]
 pub(super) struct FakeUpstreams {
-    pub(super) map: Mutex<HashMap<String, (Option<Handle>, Option<UpstreamError>)>>,
+    pub(super) map: Mutex<HashMap<String, Lookup>>,
 }
 
 impl FakeUpstreams {

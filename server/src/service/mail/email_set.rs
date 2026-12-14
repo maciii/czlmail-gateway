@@ -100,10 +100,9 @@ impl Service {
         // Target mailbox → client ids.
         let mut moves: BTreeMap<String, Vec<String>> = BTreeMap::new();
         // (add, remove) mailboxes → client ids (MailboxSetter).
-        let mut label_ops: BTreeMap<String, (Vec<String>, Vec<String>, Vec<String>)> =
-            BTreeMap::new();
+        let mut label_ops: BTreeMap<String, Batch> = BTreeMap::new();
         // Keyword change → client ids.
-        let mut kw_ops: BTreeMap<String, (Vec<String>, Vec<String>, Vec<String>)> = BTreeMap::new();
+        let mut kw_ops: BTreeMap<String, Batch> = BTreeMap::new();
         let wrote_before = resp.wrote;
         for (id, patch) in updates {
             let Some(m) = real_of.get(id.as_str()).and_then(|r| msgs.get(r)) else {
@@ -283,6 +282,9 @@ impl Service {
         Ok(())
     }
 }
+
+/// One upstream call for several emails: (add, remove, client ids).
+type Batch = (Vec<String>, Vec<String>, Vec<String>);
 
 /// Records a failed upstream write for its emails, or fails the whole call
 /// (an outage before anything was written).

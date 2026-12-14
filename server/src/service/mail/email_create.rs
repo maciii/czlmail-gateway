@@ -108,7 +108,7 @@ impl Service {
         }
         if let Some(ms) = a.up.as_mailbox_setter()
             && !more.is_empty()
-            && let Err(e) = ms.set_mailboxes(&[id.clone()], more, &[]).await
+            && let Err(e) = ms.set_mailboxes(std::slice::from_ref(&id), more, &[]).await
         {
             // Stored in the first mailbox; the client sees mailboxIds on Email/get.
             tracing::warn!(account = %a.id, email = %id, err = %e, "add mailboxes to a new email");

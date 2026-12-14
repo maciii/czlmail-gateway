@@ -11,7 +11,8 @@ fn map(kv: &[(&str, &str)]) -> BTreeMap<String, String> {
 
 #[test]
 fn part_name() {
-    let cases: &[(&str, &[(&str, &str)], &[(&str, &str)], &str)] = &[
+    type Params<'a> = &'a [(&'a str, &'a str)];
+    let cases: &[(&str, Params, Params, &str)] = &[
         (
             "plain filename",
             &[("name", "report.pdf")],
