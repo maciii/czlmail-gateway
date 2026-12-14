@@ -2,3 +2,6 @@
 
 pub mod imapc;
 pub mod netx;
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod imaptest;
