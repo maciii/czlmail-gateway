@@ -110,6 +110,34 @@ impl Store {
         }
         Ok(out)
     }
+
+    /// uid → keywords of some UIDs of a mailbox. A keyword change touches a
+    /// few messages; [`Store::folder_uids`] would read the whole folder.
+    pub async fn uid_keywords(
+        &self,
+        mailbox_id: &str,
+        uids: &[u32],
+    ) -> Result<HashMap<u32, String>, Error> {
+        let mut out = HashMap::with_capacity(uids.len());
+        for chunk in uids.chunks(500) {
+            let sql = format!(
+                "SELECT m.uid, e.keywords FROM memberships m JOIN emails e ON e.id = m.email_id \
+                 WHERE m.mailbox_id = ? AND m.uid IN ({})",
+                placeholders(chunk.len())
+            );
+            let mut q = sqlx::query(AssertSqlSafe(sql)).bind(mailbox_id);
+            for uid in chunk {
+                q = q.bind(i64::from(*uid));
+            }
+            for r in q.fetch_all(&self.pool).await? {
+                out.insert(
+                    super::model::uint32(&r, "uid")?,
+                    super::model::text(&r, "keywords")?,
+                );
+            }
+        }
+        Ok(out)
+    }
 }
 
 /// What a sync compare needs per UID.
