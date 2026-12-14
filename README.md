@@ -183,7 +183,7 @@ curl -b cookies.txt -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json'
   https://mail-gw.example.com/api/admin/oauth-apps/microsoft
 ```
 
-- `secretExpiresAt` (`YYYY-MM-DD`) drives the reminder: `GET /api/admin/oauth-apps` shows `secretState` `ok`, `expiring` (from 30 days before) or `expired`, and the admin overview lists it as a to-do once the admin pages ([#44](https://github.com/woodchen-ink/czlmail/issues/44)) are in. To rotate, create a new secret in Entra and `PUT` it with its new date; mailboxes that stopped on the expired secret restart by themselves. Leaving the secret out keeps the stored one.
+- `secretExpiresAt` (`YYYY-MM-DD`) drives the reminder: `GET /api/admin/oauth-apps` shows `secretState` `ok`, `expiring` (from 30 days before) or `expired`, and the admin overview lists it as a to-do. To rotate, create a new secret in Entra and `PUT` it with its new date; mailboxes that stopped on the expired secret restart by themselves. Leaving the secret out keeps the stored one.
 - `tenant` (optional): empty or `common` for every account type; `organizations` for work accounts only; `consumers` for personal accounts only; a tenant id or domain (`contoso.onmicrosoft.com`) for an app registered as single tenant.
 
 **3. Add a mailbox.** `POST /api/admin/upstreams/oauth/microsoft/start` with `{"name":"Work","email":"me@contoso.com"}` (both optional; `email` preselects the account, admins may add `"user"`, and `proxy` as for IMAP) returns `{url}`. Open it in the same browser, sign in and accept; Microsoft sends you back to `/admin/mailboxes/?added=<accountId>`. The sign-in name comes from the sign-in (the `email` claim, else `preferred_username`) and is what IMAP and SMTP authenticate as (`imap.username`); adding the same account again only renews its token and keeps the account id. The mailbox address (`email`, the From of sent mail and the primary identity) is usually the same. The default account name is that address, followed by ` (Outlook)` when another of your mailboxes already has that name (the same address at Gmail).
@@ -244,7 +244,7 @@ czlmail sends the way RFC 8621 describes: `Email/set` stores the draft in Drafts
 - **Senders.** The `From` addresses and the envelope sender must be identities of the account, else `forbiddenFrom` / `forbiddenMailFrom`. An IMAP mailbox has its own address plus the aliases you register under `/upstreams/{id}/identities`; `*@example.com` allows any address of the domain. Names, Reply-To, Bcc and signatures are stored by the gateway and shared by every client (`Identity/set`). Identity ids are random and stable.
 - **SMTP errors.** A recipient refused with 5xx cancels the whole message: `invalidRecipients` with the addresses. 552 is `tooLarge`; 4xx replies are retried twice, then `rateLimit`; 535 turns the mailbox to `authRequired` and the submission fails with `serverUnavailable` (`czlUpstream.code` 40110); a refused sender is `forbiddenMailFrom`, a refused message `forbiddenToSend`. The server's own reply only goes to the gateway log, never to the client.
 - **Duplicates.** Submitting the same draft again within 10 minutes (same content, or the same Message-ID after the server's copy took over the id) returns the first submission instead of sending twice, without running `onSuccessUpdateEmail` again.
-- **Provider APIs.** A mailbox whose upstream implements `upstream.MessageSender` (Gmail) sends through the provider instead of SMTP: recipients come from the header (an `envelope` with other recipients is refused), and the provider files the Sent copy under the draft's id. Its identities come from `upstream.IdentitySource` and keep the provider's ids.
+- **Provider APIs.** A mailbox whose upstream sends through its provider (Gmail) does not use SMTP: recipients come from the header (an `envelope` with other recipients is refused), and the provider files the Sent copy under the draft's id. Its identities come from the provider and keep the provider's ids.
 
 ## Admin API
 
@@ -367,55 +367,88 @@ Blob ids: `m<emailId>` is the whole message as stored, `p<emailId>.<section>` on
 
 While a mailbox is `authRequired` or `unreachable`, everything the index holds still reads (mailboxes, list properties, queries without server-side terms, changes); a call that needs the server (body values, header fields, server-side search, any write) fails with `serverUnavailable`. Before the first import finishes every Mail method fails with code 50310.
 
-The engine is `pkg/jmapserver` (RFC 8620 Core, no mail semantics): authentication and the user's accounts are injected (`Authenticator`, `AccountSource`), methods are registered with `Register(name, capability, fn)`, downloads of blob ids other than uploads (`u…`) go to a `BlobSource` registered for the id's first letter, and changes are published with `Changes().Publish(userID, {accountId: {type: state}})`. `EnablePush(ctx, PushOptions{Store, …})` adds PushSubscription and emailpush; the mail layer reports every delivered message with `NewMail(userID, jmapserver.NewMail{…})` (sender, recipients, subject, mailboxes and keywords for filters, plus the Email/get-shaped properties to push) next to its `Publish`. Accounts with `urn:ietf:params:jmap:mail` get the emailpush account capability automatically.
-
 ## Development
 
+The gateway is a Rust crate in `server/` (binary `gateway`); the admin web is in `web/`. It shares no code with the [czlmail client](https://github.com/woodchen-ink/czlmail); the contract between them is the JMAP Session, the `https://czl.net/jmap/upstream` account capability, the upstream error codes and `/.well-known/czlmail.json` (see JMAP endpoints).
+
 ```sh
-go test ./...
-GATEWAY_MASTER_KEY=$(openssl rand -base64 32) GATEWAY_BASE_URL=http://localhost:8080 GATEWAY_DATA_DIR=./data go run .
+cd server
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+GATEWAY_MASTER_KEY=$(openssl rand -base64 32) GATEWAY_BASE_URL=http://localhost:8080 \
+  GATEWAY_DATA_DIR=./data GATEWAY_WEB_DIR=../web/out cargo run
+GATEWAY_VERSION=2026.12.0 cargo build --release   # the version `gateway version` prints; "dev" without it
 ```
 
-- Go module `github.com/woodchen-ink/czlmail-gateway`. It shares no code with the [czlmail client](https://github.com/woodchen-ink/czlmail); the contract between them is the JMAP session, the `https://czl.net/jmap/upstream` account capability, the upstream error codes and `/.well-known/czlmail.json` (all below).
-- Top-level packages: `config` (startup env), `database` (SQLite, pure Go), `model`, `service` (business logic and data access), `handler`, `router`, `middleware`, `initapp`, `cron`, `pkg` (`pkg/crypto` for sealed secrets and argon2id password hashes, `pkg/jmapserver` for the JMAP Core engine, `pkg/netx` for per-upstream dialers, `pkg/imapc` for the IMAP client; `pkg/*test` are test helpers, see Testing).
-- Upstreams: `service/upstream` defines the `Upstream` interface, `Config`, error classes (`KindAuth`, `KindUnreachable`, `KindThrottled`, `KindRejected`) and the `Runner` (state machine, backoff, polling, watcher restarts); `service/upstream/imap` implements it (Gmail and Microsoft reuse it with their own sign-in and `Dialect`); `service/mailindex` is the per-upstream index and changelog (`data/upstreams/<accountId>.sqlite`, states `<generation>-<seq>`); `service.UpstreamManager` runs one runner per mailbox, publishes every index commit (sync rounds and gateway writes alike, through `mailindex.Store.OnCommit`) to the push bus and closes the user's streams on status changes; `UpstreamManager.Lookup(accountId)` gives JMAP methods the running upstream or the `UpstreamError` for `serverUnavailable`.
-- JMAP Mail: `service/mail` registers the Mail methods and the `m` / `p` blob sources (`initapp` wires it). Reads use the index (`mailindex.Store.DB`, rows with `orphaned_from <> ''` do not exist); bodies go through `mail.Cache` (`data/cache/mail/<accountId>/`); searches the index cannot answer go to `Upstream.Search` (a provider can replace the criteria with `imap.Dialect.SearchCriteria`, e.g. Gmail's `X-GM-RAW`). Emails the sync engine finds new (`mailindex.Tx.Delivered`) reach `mail.Options.OnNewMail`, which `initapp` forwards to `jmapserver.Server.NewMail` for push, except in Sent, Drafts, Trash and Junk. `Service.ImplicitEmailSet` runs the Email/set part of `onSuccessUpdateEmail` / `onSuccessDestroyEmail` for EmailSubmission.
-- `pkg/imapc` instead of go-imap: go-imap v2 rejects responses it does not know (`unsupported msg-att name`, `unsupported response type`) and drops the connection, so VANISHED (QRESYNC), EMAILID / X-GUID and X-GM-* cannot be read with it. `imapc` parses every response into a generic value tree first.
-- Sending: `service/submission` serves `EmailSubmission/*` and `Identity/*` (identities, submissions and their changelog live in `gateway.sqlite`, keyed by accountId). IMAP delivery goes through `upstream.Sender` (SMTP via `imap.DialSMTP`) and the Sent copy through `upstream.SentFiler` (`PrepareSent` before sending, `FileSent` after), the test send through `upstream.SentCopyTester`. Provider APIs implement the optional `upstream.MessageSender` and `upstream.IdentitySource` (`service/upstream/optional.go`, from #42) instead.
-- Settings are registered once in `service/settings.go` (key, type, default) and read through `service.Settings`; never query the `settings` table directly.
-- JMAP endpoints authenticate with `service.BasicAuthenticator` through `initapp.jmapAuth`, which also reports the app password used (`ErrUnauthenticated` → 401, `*service.RateLimitError` → 429), and subscribe to `service.Invalidations` to close the EventSource connections and delete the push subscriptions of revoked credentials.
-- JMAP tests drive the server with go-jmap, the client library czlmail uses.
-- `initapp.NewApp(cfg, db, log, version)` assembles the whole gateway (services, router, background jobs); `Serve` and the end-to-end tests both use it, so tests run the real routes. `NewAppWith(…, initapp.Options)` / `gatewaytest.StartWith` shorten the sending waits for tests.
-- A table column holding a sealed secret must call `service.RegisterSealedColumn` so `rotate-key` re-encrypts it. Seal with the row's public id in the AAD, never the auto-increment key.
-- Errors to clients are a numeric code plus an English identifier (`{"code":40400,"msg":"not_found"}`); upstream server replies go to logs and the admin only.
-- Logs are JSON lines with `trace_id`; every response carries `X-Request-Id`.
-- Upstream activity for the overview trend is recorded by `service/metrics.Recorder`, which `UpstreamManager.SetMetrics` hands to every upstream it starts: each IMAP command counts as a request (`upstream.Config.OnRequest`, via `imapc.Options.OnCommand`); the runner counts a rate-limit hit when a round fails as `KindThrottled` and a push latency from a watch hint to the published change; removing an upstream forgets its counts. Recording only touches memory; counts are flushed every minute. New upstream kinds (#42 / #43) call `Config.OnRequest` per HTTP request. Upstream cards come from `service.Upstreams` (`UpstreamSource`); the Microsoft secret expiry will come from `App.Overview.Secrets` (`OAuthSecretSource`, #43).
-- Background jobs are `cron.Task`s registered in `initapp.NewApp`; they show in the admin's task center.
+The toolchain is pinned in `server/rust-toolchain.toml` (rustup installs it with clippy and rustfmt). The image is cross-compiled for amd64 and arm64 with Zig (`Dockerfile`), so TLS uses rustls with the `ring` provider; `aws-lc-rs` / `aws-lc-sys` must not appear in `Cargo.lock` (CI checks).
+
+### Layout
+
+Modules under `server/src` (`foo.rs` + `foo/`, no `mod.rs`):
+
+| Module | |
+| --- | --- |
+| `config` | startup environment (`GATEWAY_*`) |
+| `database` | opens `gateway.sqlite` and the per-upstream files (WAL, busy timeout, foreign keys); writers start with `begin_immediate`; the schema baseline is `server/migrations` |
+| `model` | database rows, column by column |
+| `service` | business logic and data access (accounts, app passwords, settings, upstreams, OAuth, audit, overview, system) |
+| `handler`, `router`, `middleware` | admin API, OAuth callbacks, health, `.well-known`, the admin web; routes; logging, panic recovery, sessions, CSRF, audit |
+| `initapp` | assembles the gateway, the HTTP server loop and graceful shutdown, the JSON logger, `rotate-key` |
+| `cron` | periodic jobs and their recent runs for the admin's task center |
+| `pkg::crypto` | sealed secrets (AES-GCM envelopes, AAD = table, public row id, column) and argon2id password hashes |
+| `pkg::jmapserver` | JMAP Core engine (RFC 8620), no mail semantics |
+| `pkg::imapc` | the IMAP client |
+| `pkg::netx` | per-upstream dialer: private-network guard, SOCKS5, TLS |
+| `pkg::{imaptest, smtptest, gmailtest, oauthtest, gatewaytest}`, `pkg::netx::netxtest` | test helpers (see Testing) |
+
+- **Upstreams.** `service::upstream` defines the `Upstream` trait, `Config`, error classes (`ErrorKind::{Auth, Unreachable, Throttled, Rejected}`) and the `Runner` (state machine, backoff, polling, watcher restarts). `service::upstream::imap` implements it; Gmail (`imap::new_gmail`) and Microsoft (`service::upstream::microsoft`) reuse the IMAP engine with their own sign-in and an `imap::Dialect` (extra FETCH items, stable message and thread keys, hidden folders, search criteria such as Gmail's `X-GM-RAW`). Optional capabilities (provider sending, provider identities, mailbox writes, text search) are traits in `service::upstream::optional`, reached through the `Upstream::as_*` methods whose defaults say "not supported".
+- **Index.** `service::mailindex` is the per-upstream index and changelog (`data/upstreams/<accountId>.sqlite`, states `<generation>-<seq>`). The sync engine writes through `Store::write`; one transaction holds the rows, the sync point and the changelog. `service::upstream_manager::UpstreamManager` runs one runner per mailbox, publishes every index commit (sync rounds and gateway writes alike, through `Store::on_commit`) to the push bus, closes the user's streams on status changes, and `UpstreamManager::lookup(accountId)` gives JMAP methods the running upstream or the `UpstreamError` for `serverUnavailable`.
+- **JMAP Mail.** `service::mail` registers the Mail methods and the `m` / `p` blob sources. Reads use the index (rows with `orphaned_from <> ''` do not exist); bodies go through `mail::Cache` (`data/cache/mail/<accountId>/`); searches the index cannot answer go to the upstream. Emails the sync engine finds new (`mailindex::Tx::delivered`) reach `mail::Options::on_new_mail`, which `initapp` forwards to `jmapserver::Server::new_mail` for push, except in Sent, Drafts, Trash and Junk. `implicit_email_set` runs the Email/set part of `onSuccessUpdateEmail` / `onSuccessDestroyEmail` for EmailSubmission.
+- **Sending.** `service::submission` serves `EmailSubmission/*` and `Identity/*` (identities, submissions and their changelog live in `gateway.sqlite`, keyed by accountId). IMAP delivery goes through `upstream::send::Sender` (SMTP), the Sent copy through `SentFiler` (prepare before sending, file after) and the test send through `SentCopyTester`; provider APIs implement `optional::MessageSender` and `optional::IdentitySource` instead.
+- **JMAP engine.** `pkg::jmapserver` gets authentication and the user's accounts injected (`Authenticator`, `AccountSource`); methods are registered with `Server::register(name, capability, f)`, downloads of blob ids other than uploads (`u…`) go to a blob source registered for the id's first letter, and changes are published with `Server::publish(user_id, {accountId: {type: state}})`. `Server::enable_push(PushOptions)` adds PushSubscription and emailpush; accounts with `urn:ietf:params:jmap:mail` get the emailpush account capability automatically.
+- **`imapc`** is written for the gateway rather than taken from a crate: it parses every response into a generic value tree before interpreting it, so VANISHED (QRESYNC), EMAILID / X-GUID, X-GM-* and NOTIFY are read and unknown data never drops the connection. Commands run one at a time per connection; dropping a command mid-flight closes the connection.
+- **Settings** are registered once in `service::settings::SETTING_DEFS` (key, type, default) and read through `service::settings::Settings`; never query the `settings` table directly.
+- **Sealed secrets.** A column holding a sealed secret must be added to `schema_sealed_columns` in `service/masterkey.rs` (secret settings are added from the settings registry), so `rotate-key` re-encrypts it. Seal with the row's public id in the AAD, never the auto-increment key.
+- **Authentication.** JMAP endpoints authenticate with `service::basic_auth::BasicAuthenticator`, which also reports the app password used (invalid credentials → 401, rate limited → 429), and subscribe to `service::invalidation::Invalidations` to close the EventSource connections and delete the push subscriptions of revoked credentials.
+- **Errors to clients** are a numeric code plus an English identifier (`{"code":40400,"msg":"not_found"}`); upstream server replies go to logs and the admin only.
+- **Logs** are JSON lines (`time`, `level`, `msg`, then fields) with `trace_id`; every response carries `X-Request-Id`.
+- **Metrics.** Upstream activity for the overview trend is recorded by `service::metrics::Recorder`, which `UpstreamManager::set_metrics` hands to every upstream it starts: each IMAP command counts as a request (`upstream::Config::on_request`, via `imapc` `Options::on_command`), HTTP-based provider calls count per request; the runner counts a rate-limit hit when a round fails as `ErrorKind::Throttled` and a push latency from a watch hint to the published change; removing an upstream forgets its counts. Recording only touches memory; the `metrics_flush` job writes the counts every minute.
+- **Background jobs** are `cron::Task`s registered in `initapp::new_app` (`admin_sessions`, `audit_logs`, `uploads`, `upstream_metrics`, `metrics_flush`, `push_subscriptions`, `changelog`, `submissions`); they show in the admin's task center.
+- `initapp::new_app(cfg, db, version)` assembles the whole gateway (services, router, background jobs); `serve` and the end-to-end tests both use it, so tests run the real routes. `new_app_with(…, initapp::Options)` shortens the sending waits for tests.
+- **Data compatibility.** Data directories written by earlier versions (the Go implementation, before 2026.12) open as they are: same tables, columns, value encodings (GORM-era time strings, JSON columns) and sealed-secret envelopes. `server/migrations` starts from that schema with `IF NOT EXISTS`.
 
 ### Admin web
 
-`web/` is a Next.js static export (basePath `/admin`) with Tailwind and shadcn/ui; the gateway serves `web/out` (see `handler/admin_web.go`). All API calls go through `web/lib/api/`; every text is in `web/lib/i18n/zh-CN.ts` and `en.ts`, which must have the same keys (`npm run i18n:check`, run in CI).
+`web/` is a Next.js static export (basePath `/admin`) with Tailwind and shadcn/ui; the gateway serves `web/out` (see `server/src/handler/admin_web.rs`). All API calls go through `web/lib/api/`; every text is in `web/lib/i18n/zh-CN.ts` and `en.ts`, which must have the same keys (`npm run i18n:check`, run in CI).
 
 ```sh
 cd web
 npm ci
 npm run dev       # http://localhost:3000/admin/, /api proxied to GATEWAY_DEV_URL (default http://localhost:8080)
-npm run lint && npm run typecheck && npm run i18n:check && npm run build   # build writes web/out, which `go run .` serves at /admin/
+npm run lint && npm run typecheck && npm run i18n:check && npm run build   # build writes web/out, which the gateway serves at /admin/
 ```
 
 ### Testing
 
-`go test ./...` passes without Docker: tests that need a real server skip. To run them, start the test servers and point the tests at them:
+`cargo test` passes without Docker: tests that need a real server skip. To run them, start the test servers and point the tests at them:
 
 ```sh
 docker compose -f docker-compose.test.yml up -d
 export GATEWAY_TEST_IMAP_ADDR=127.0.0.1:1143 GATEWAY_TEST_IMAP_BASIC_ADDR=127.0.0.1:1144 \
        GATEWAY_TEST_SMTP_ADDR=127.0.0.1:1025 GATEWAY_TEST_MAILPIT_URL=http://127.0.0.1:8025
-go test ./...
+(cd web && npm ci && npm run build)   # web/out, for the binary smoke test
+(cd server && cargo test)
 docker compose -f docker-compose.test.yml down -v
 ```
 
-PowerShell: set the same variables with `$env:GATEWAY_TEST_IMAP_ADDR = "127.0.0.1:1143"` and so on. CI (`.github/workflows/ci.yml`) starts the same compose file and runs `go test -race ./...` with these variables.
+PowerShell: set the same variables with `$env:GATEWAY_TEST_IMAP_ADDR = "127.0.0.1:1143"` and so on. CI (`.github/workflows/ci.yml`) builds `web/out`, starts the same compose file and runs `cargo test --locked` with these variables.
+
+- Unit tests sit next to the code (`#[cfg(test)]`, `*_test.rs` / `tests.rs` submodules); `server/tests/` holds the integration and end-to-end tests (`e2e_*.rs`, `imapc_dovecot.rs`, `mailindex*.rs`, compatibility tests).
+- `tests/binary_smoke.rs` runs the built `gateway` binary as production does (environment only, fresh data directory, `web/out`), drives it over HTTP against Dovecot and Mailpit, stops it with SIGTERM (Ctrl-Break on Windows) and restarts it on the same data. It needs the test servers and `web/out`.
+- Opt-in: `GATEWAY_TEST_LONG=1` runs the long watch test (`e2e_watch_long.rs`); `GATEWAY_TEST_MOVE_ROUNDS` sets the rounds of the move stress test (default 20).
+- Fixtures in `server/tests/testdata` guard on-disk compatibility with existing data directories: `go_gateway.sqlite`, `go_accounts.sqlite`, `go_upstreams.sqlite`, `go_schema.txt` and `mailindex/` were written by the former Go implementation; `mail/` holds messages with the Email objects clients have been getting for them. Do not regenerate them.
+- Tests may `unwrap` / `expect` (`server/clippy.toml`); production code may not.
 
 | Server | Port | What it is |
 | --- | --- | --- |
@@ -427,15 +460,15 @@ Test-only settings: plaintext auth, users `alice` / `alice-pass` and `bob` / `bo
 
 Dovecot has no OBJECTID (RFC 8474); it offers `X-GUID` instead. OBJECTID is exercised with the fake server below (`Options.ObjectID`).
 
-Test helpers in `pkg/` (imported by tests only):
+Test helpers live in `server/src/pkg` behind the `test-support` feature (the crate's own tests enable it through the dev-dependency on itself):
 
-- `pkg/imaptest`: `Dovecot(t)` / `DovecotBasic(t)` → `NewUser(t)` (a fresh mailbox per test) → `Dial(t)` for setup: `Create`, `Delete`, `Recreate` (new UIDVALIDITY), `Append` / `AppendSample`, `AddFlags`, `RemoveFlags`, `Move`, `Expunge`, `UIDs`. `DialRaw` is a line-level client for checking exact replies and extensions.
-- `pkg/smtptest`: Mailpit lookups; send each test's mail to its own `UniqueAddress`. `NewFake(t)` is a scripted SMTP server for replies Mailpit never gives (refused recipients, 552, 421, 535). Mailpit's raw view starts with its own `Bcc:` / `Received:` lines; envelope-only recipients appear in the summary's `Bcc`.
-- `pkg/gmailtest`: in-memory Gmail account. The IMAP side has X-GM-MSGID / X-GM-THRID / X-GM-LABELS (read and STORE), X-GM-RAW search, XLIST and SPECIAL-USE, APPENDUID / COPYUID, CONDSTORE and IDLE, with per-folder UIDs over one label store, so the jmap-perl#125 traps are reproducible (UIDs only valid in their own folder, labels with spaces must be quoted, `\Draft` flag = `[Gmail]/Drafts`). `SetIntercept` injects command failures, `DropConnections` simulates a network cut, `Options.LazyExists` makes UID commands hold back new messages until NOOP as Gmail does at times (a pooled connection's stale view). `NewAPI` is the Gmail REST stand-in (`users.messages.send` incl. media upload, `settings.sendAs`, `profile`); sent mail appears in `[Gmail]/Sent Mail` under the returned id.
-- `pkg/oauthtest`: OAuth provider stand-in (authorization endpoint, token endpoint with PKCE); `RevokeRefreshToken`, `RevokeUser`, `FailNext("invalid_grant")`, `FailNextWith(Failure{Code, AADSTS, Status})` for Microsoft-shaped errors (`error_codes`, `AADSTSnnnn:` descriptions), `ExpireAccessTokens`. Grants whose authorization asked for `openid` get an unsigned `id_token` (`email`, `preferred_username`, `tid`). Its access tokens are what the Gmail fakes accept.
-- `pkg/gatewaytest`: starts the gateway in-process with `initapp.NewApp` and returns a go-jmap client. `NewUser` goes through the admin API (owner setup token, `POST /api/admin/users`, login, app password); `SessionProblem` reads the Session status (403 `no-upstream` until a mailbox is added). `AddIMAPUpstream` adds a Dovecot user through the admin API and waits for its first sync (`IMAPUpstreamBody`, `CreateUpstream`, `WaitUpstream` for custom cases); `AddGmailUpstream` skips until #42.
-- `pkg/netx/netxtest`: a SOCKS5 server (no-auth or username/password) that records targets and can be stopped like a failing proxy.
+- `pkg::imaptest`: `dovecot()` / `dovecot_basic()` → `new_user()` (a fresh mailbox per test) → `dial()` for setup: `create`, `delete`, `recreate` (new UIDVALIDITY), `append` / `append_sample`, `add_flags`, `remove_flags`, `move_to`, `copy`, `expunge`, `uids`. `dial_raw` is a line-level client for checking exact replies and extensions.
+- `pkg::smtptest`: Mailpit lookups (`search`, `wait_for`, `raw`); send each test's mail to its own `unique_address`. `new_fake` is a scripted SMTP server for replies Mailpit never gives (refused recipients, 552, 421, 535). Mailpit's raw view starts with its own `Bcc:` / `Received:` lines; envelope-only recipients appear in the summary's `Bcc`.
+- `pkg::gmailtest`: in-memory Gmail account. The IMAP side has X-GM-MSGID / X-GM-THRID / X-GM-LABELS (read and STORE), X-GM-RAW search, XLIST and SPECIAL-USE, APPENDUID / COPYUID, CONDSTORE and IDLE, with per-folder UIDs over one label store, so the jmap-perl#125 traps are reproducible (UIDs only valid in their own folder, labels with spaces must be quoted, `\Draft` flag = `[Gmail]/Drafts`). `set_intercept` injects command failures, `drop_connections` simulates a network cut, `Options::lazy_exists` makes UID commands hold back new messages until NOOP as Gmail does at times (a pooled connection's stale view), `Options::object_id` adds OBJECTID. The API side is the Gmail REST stand-in (`users.messages.send` incl. media upload, `settings.sendAs`, `profile`); sent mail appears in `[Gmail]/Sent Mail` under the returned id.
+- `pkg::oauthtest`: OAuth provider stand-in (authorization endpoint, token endpoint with PKCE); `revoke_refresh_token`, `revoke_user`, `fail_next("invalid_grant")`, `fail_next_with` for Microsoft-shaped errors (`error_codes`, `AADSTSnnnn:` descriptions), `expire_access_tokens`. Grants whose authorization asked for `openid` get an unsigned `id_token` (`email`, `preferred_username`, `tid`). Its access tokens are what the Gmail fakes accept.
+- `pkg::gatewaytest`: starts the gateway in-process with `initapp::new_app_with` and returns a small JMAP client that speaks to it as czlmail does. `new_user` goes through the admin API (owner setup token, `POST /api/admin/users`, login, app password); `session_problem` reads the Session status (403 `no-upstream` until a mailbox is added). `add_imap_upstream` adds a Dovecot user through the admin API and waits for its first sync (`imap_upstream_body`, `create_upstream`, `wait_upstream` for custom cases); `use_fake_google` + `add_gmail_upstream` run the full Gmail OAuth flow against `oauthtest` and `gmailtest`.
+- `pkg::netx::netxtest`: a SOCKS5 server (no-auth or username/password) that records targets and can be stopped like a failing proxy.
 
 ### Releases
 
-Versions are dated (`YYYY.M.N`, the `N`th release of that month, from 0) and independent of the czlmail client's. Release with an annotated tag `vYYYY.M.N` whose message is the release notes; `.github/workflows/ci.yml` tests, publishes the images (`YYYY.M.N`, `YYYY.M`, `latest`) and creates the GitHub Release from the tag message. Tags with a suffix (`v2026.12.0-rc.1`) publish only `YYYY.M.N-suffix` and a pre-release. Every push to `main` publishes `edge` and `sha-<7>`.
+Versions are dated (`YYYY.M.N`, the `N`th release of that month, from 0) and independent of the czlmail client's. Release with an annotated tag `vYYYY.M.N` whose message is the release notes (`git tag -a vYYYY.M.N -F notes.md`). `.github/workflows/ci.yml` runs rustfmt, clippy, the tests with the test servers and the admin web checks, then builds the image for linux/amd64 and linux/arm64 (the version goes in as `GATEWAY_VERSION`, which `gateway version`, `/healthz` and the admin show), publishes it (`YYYY.M.N`, `YYYY.M`, `latest`) and creates the GitHub Release from the tag message. Tags with a suffix (`v2026.12.0-rc.1`) publish only `YYYY.M.N-suffix` and a pre-release. Every push to `main` publishes `edge` and `sha-<7>`.
