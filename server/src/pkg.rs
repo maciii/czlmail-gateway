@@ -6,6 +6,8 @@ pub mod jmapserver;
 pub mod netx;
 
 #[cfg(feature = "test-support")]
+pub mod gatewaytest;
+#[cfg(feature = "test-support")]
 pub mod gmailtest;
 #[cfg(any(test, feature = "test-support"))]
 pub mod imaptest;
