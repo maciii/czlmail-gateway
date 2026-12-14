@@ -1,0 +1,3 @@
+# Tests may unwrap (PORTING.md).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
