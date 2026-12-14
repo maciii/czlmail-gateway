@@ -90,18 +90,25 @@ impl NativePorts{
     }
 
     pub(super) fn worker_tick(&self,when:DateTime<Utc>)->Result<InitialResult,ProviderError>{
-        let owner=self.owner()?;
+        let mut owner=self.owner()?;
         owner.unblocked()?;
         let ready:bool=owner.index.query_row("SELECT ready FROM index_meta WHERE id=1",[],|r|r.get(0))
             .map_err(|_|ProviderError::Protocol)?;
         if owner.provider.is_gmail(){
-            // Existing Go physical memberships can serve account-qualified
-            // raw reads. Do not mistake labels for normal IMAP folders or
-            // publish an unimplemented Gmail synchronization model.
-            if !ready{return Err(ProviderError::Unsupported);}
-            drop(owner);
-            if self.owner()?.provider.list_folders()?.is_empty(){return Err(ProviderError::Protocol);}
-            return Ok(InitialResult::Ready{imported:0,states:BTreeMap::new()});
+            let Owner{index,provider,events,..}=&mut *owner;
+            if !ready{
+                let first=super::gmail_index::first(index,provider,when)?;
+                if let InitialResult::Ready{states,..}=&first{let _=events.committed(states);}
+                return Ok(first);
+            }
+            let roster=super::gmail_roster::classify(&provider.list_folders()?)?;
+            let again=super::gmail_roster::classify(&provider.list_folders()?)?;
+            if roster!=again||!provider.ready(){return Err(ProviderError::Unsupported);}
+            let added=super::gmail_roster::merge(index,&again,when)?;
+            if !added.changes.is_empty(){let _=events.committed(&added.changes);}
+            let states=super::gmail_index::all_zones(index,provider,&again,&added.physical,when)?;
+            if !states.is_empty(){let _=events.committed(&states);}
+            return Ok(InitialResult::Ready{imported:0,states});
         }
         drop(owner);
         let result=if ready{

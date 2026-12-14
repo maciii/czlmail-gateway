@@ -2,7 +2,7 @@
 //! logging, or automatic retry after an ambiguous mutation.
 use base64::{Engine,engine::general_purpose::STANDARD_NO_PAD};
 use super::{provider_policy::{Endpoint,ProviderError as Error},tls_provider::Pipe};
-use std::{collections::BTreeSet,io::{BufRead,BufReader,Read,Write}};
+use std::{collections::{BTreeMap,BTreeSet},io::{BufRead,BufReader,Read,Write}};
 use zeroize::Zeroizing;
 
 const MAX_LINE:usize=32*1024;
@@ -425,7 +425,7 @@ impl ImapSession{
     }
     fn fetch_record_kind(&mut self,uid:u32,body_layout:bool)->Result<RemoteMessage,Error>{
         use super::mime_shape::{fields,stored_layout,Value};
-        let id_fields=if self.caps.contains("OBJECTID"){" EMAILID THREADID"}else if self.caps.contains("X-GUID"){" X-GUID"}else{""};
+        let id_fields=if self.caps.contains("X-GM-EXT-1"){" X-GM-MSGID X-GM-THRID"}else if self.caps.contains("OBJECTID"){" EMAILID THREADID"}else if self.caps.contains("X-GUID"){" X-GUID"}else{""};
         let want_layout=if body_layout{" BODYSTRUCTURE"}else{""};
         let cmd=format!("UID FETCH {uid} (UID INTERNALDATE RFC822.SIZE{id_fields}{want_layout} BODY.PEEK[])");
         let (records,_)=self.wire.run(cmd.as_bytes(),Effect::ReadOnly,true)?;
@@ -439,9 +439,10 @@ impl ImapSession{
             let time=chrono::DateTime::parse_from_str(when,"%d-%b-%Y %H:%M:%S %z")
                 .or_else(|_|chrono::DateTime::parse_from_str(when,"%e-%b-%Y %H:%M:%S %z"))
                 .map_err(|_|Error::Protocol)?.to_utc();
-            let mut key=stable_value(data.get("EMAILID"),"oid:");
+            let gmail_key=|field|data.get(field).and_then(Value::num::<u64>).filter(|n|*n!=0).map(|n|format!("gm:{n}"));
+            let mut key=gmail_key("X-GM-MSGID").unwrap_or_else(||stable_value(data.get("EMAILID"),"oid:"));
             if key.is_empty(){key=stable_value(data.get("X-GUID"),"guid:");}
-            let thread=stable_value(data.get("THREADID"),"oid:");
+            let thread=gmail_key("X-GM-THRID").unwrap_or_else(||stable_value(data.get("THREADID"),"oid:"));
             if data.get("RFC822.SIZE").and_then(Value::num::<usize>).is_some_and(|declared|declared!=raw.len()){
                 return Err(Error::Protocol);
             }
@@ -454,6 +455,36 @@ impl ImapSession{
     }
 
 
+    pub(super) fn gmail_labels(&mut self)->Result<BTreeMap<u32,super::gmail_index::Seen>,Error>{
+        use super::mime_shape::{fields,Value};
+        if self.selected.is_none()||!self.caps.contains("X-GM-EXT-1"){return Err(Error::Unsupported);}
+        let cmd=if self.caps.contains("CONDSTORE"){
+            "UID FETCH 1:* (UID FLAGS MODSEQ X-GM-MSGID X-GM-LABELS)"
+        }else{"UID FETCH 1:* (UID FLAGS X-GM-MSGID X-GM-LABELS)"};
+        let mut out=BTreeMap::new();
+        for response in self.wire.lines(cmd)?{
+            let Some(items)=fields(&response) else{continue;};
+            let uid=items.get("UID").and_then(Value::num::<u32>).filter(|u|*u>0).ok_or(Error::Protocol)?;
+            let msg=items.get("X-GM-MSGID").and_then(Value::num::<u64>).filter(|id|*id>0).ok_or(Error::Protocol)?;
+            let flags=items.get("FLAGS").and_then(Value::list).ok_or(Error::Protocol)?;
+            let mut words=flags_in(&flags.iter().map(Value::string).collect::<Vec<_>>().join(" "));
+            let raw=items.get("X-GM-LABELS").and_then(Value::list).ok_or(Error::Protocol)?;
+            if raw.len()>MAX_WORDS||words.len()>MAX_WORDS{return Err(Error::Protocol);}
+            let mut labels=BTreeSet::new();
+            for v in raw{
+                let label=v.string();
+                if label.is_empty(){return Err(Error::Protocol);}
+                if label.starts_with('\\'){labels.insert(super::gmail_index::canonical_label(label));}
+                else{labels.insert(from_utf7(label)?);}
+            }
+            if words.contains("$draft"){labels.insert("\\Draft".into());}
+            if labels.contains("\\Draft"){words.insert("$draft".into());}
+            let modseq=items.get("MODSEQ").and_then(Value::list).and_then(|l|l.first()).and_then(Value::num::<u64>).unwrap_or(0);
+            let data=super::gmail_index::Seen{key:format!("gm:{msg}"),labels,words,modseq};
+            if out.insert(uid,data).is_some()||out.len()>20_000{return Err(Error::Unsupported);}
+        }
+        Ok(out)
+    }
     pub(crate) fn stable_uid_key(&mut self,uid:u32)->Result<String,Error>{
         use super::mime_shape::{fields,Value};
         if uid==0||self.selected.is_none(){return Err(Error::Protocol);}

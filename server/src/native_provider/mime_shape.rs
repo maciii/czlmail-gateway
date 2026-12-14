@@ -11,7 +11,7 @@ type Params=BTreeMap<String,String>;
 #[derive(Debug)]
 pub(super) enum Value{Nil,Atom(String),List(Vec<Value>)}
 impl Value{
-    fn list(&self)->Option<&[Value]>{match self{Self::List(v)=>Some(v),_=>None}}
+    pub(super) fn list(&self)->Option<&[Value]>{match self{Self::List(v)=>Some(v),_=>None}}
     pub(super) fn string(&self)->&str{match self{Self::Atom(a)=>a,_=>""}}
     pub(super) fn identifier(&self)->&str{match self{Self::List(v)=>v.first().map(Value::string).unwrap_or_default(),_=>self.string()}}
     pub(super) fn num<T:std::str::FromStr>(&self)->Option<T>{self.string().parse().ok()}

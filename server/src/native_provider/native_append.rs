@@ -214,7 +214,8 @@ pub(crate) struct Appended{
     pub states:States,
 }
 
-pub(crate) enum StoreMode{Append,Initial}
+#[derive(Clone,Copy)]
+pub(crate) enum StoreMode{Append,Initial,GmailExisting,GmailInitial}
 pub(crate) struct Incoming{
     pub upstream:String,pub thread:String,pub modseq:u64,pub mode:StoreMode,
     pub body_structure:String,pub attachment:Option<bool>,
@@ -244,9 +245,12 @@ pub(super) fn store_owned(
     let message=facts(raw)?;
     let (generation,seq,ready):(i64,i64,bool)=tx.query_row(
         "SELECT generation,seq,ready FROM index_meta WHERE id=1",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(db)?;
-    let current:u32=tx.query_row("SELECT uid_validity FROM mailboxes WHERE id=? AND virtual=0 AND hidden=0",
-        [box_id],|r|r.get(0)).map_err(db)?;
-    let expected_ready=matches!(incoming.mode,StoreMode::Append);
+    let category=match incoming.mode{StoreMode::GmailExisting=>1u8,StoreMode::GmailInitial=>2u8,_=>0u8};
+    let current:u32=tx.query_row("SELECT uid_validity FROM mailboxes WHERE id=?1 AND virtual=0
+        AND ((?2=0 AND hidden=0)
+            OR (?2 IN (1,2) AND ((hidden=1 AND role='all') OR (hidden=0 AND role IN ('trash','junk')))))",
+        params![box_id,category],|r|r.get(0)).map_err(db)?;
+    let expected_ready=matches!(incoming.mode,StoreMode::Append|StoreMode::GmailExisting);
     if ready!=expected_ready||current!=epoch||incoming.modseq>i64::MAX as u64{return Err(StoreError);}
     if tx.query_row("SELECT EXISTS(SELECT 1 FROM memberships WHERE mailbox_id=? AND uid=?)",
         params![box_id,uid],|r|r.get::<_,bool>(0)).map_err(db)?{return Err(StoreError);}

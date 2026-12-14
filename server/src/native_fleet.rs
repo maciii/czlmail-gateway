@@ -111,7 +111,7 @@ impl PreparedRuntime{
         let lease=self.host().admit(account,native_worker::initial_status(now),worker)?;
         let prepare=(||->Result<Entry,FleetError>{
             if !self.owner().account_index_exists(account).map_err(|_|FleetError::Catalogue)?{
-                if is_gmail{return Err(FleetError::Selection);}
+
                 self.create_native_index(true,&user,account,&lease,now)?;
             }
             let email=self.own_native_email_routes(true,&user,account,&lease)?;

@@ -9,6 +9,8 @@ pub(crate) use provider_journal::Journal;
 mod tls_provider;
 mod imap_wire;
 mod mime_shape;
+mod gmail_index;
+mod gmail_roster;
 mod smtp_wire;
 mod native_append;
 mod native_mutate_index;
@@ -236,6 +238,17 @@ impl NativeAccount{
 
     pub(super) fn gateway_files_sent(&self)->bool{self.gateway_files_sent}
     pub(super) fn is_gmail(&self)->bool{self.gmail}
+    pub(super) fn gmail_observation(&mut self,mailbox:&str)->Result<gmail_index::Snapshot,ProviderError>{
+        if !self.is_gmail(){return Err(ProviderError::Unsupported);}
+        let session=self.read_session()?;
+        let point=session.examine(mailbox)?;
+        let uids=session.uids()?;
+        let labels=if uids.is_empty(){std::collections::BTreeMap::new()}else{session.gmail_labels()?};
+        if uids.len()!=point.exists as usize||uids.iter().copied().ne(labels.keys().copied()){
+            return Err(ProviderError::Unsupported);
+        }
+        Ok(gmail_index::Snapshot{point,labels})
+    }
     pub(super) fn send_gmail(&mut self,raw:&[u8],thread:Option<&str>)->Result<(),ProviderError>{
         if !self.gmail||self.writes_blocked(){return Err(ProviderError::Uncertain);}
         let access=self.oauth.as_ref().ok_or(ProviderError::Authentication)?;
