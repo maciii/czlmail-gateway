@@ -21,7 +21,7 @@ use crate::pkg::jmapserver::{
 };
 
 /// JMAP capabilities of upstream accounts (RFC 8621).
-pub const MAIL_CAPABILITY: &str = "urn:ietf:params:jmap:mail";
+pub use crate::pkg::jmapserver::MAIL_CAPABILITY;
 pub const SUBMISSION_CAPABILITY: &str = "urn:ietf:params:jmap:submission";
 
 /// The account source of the JMAP server.

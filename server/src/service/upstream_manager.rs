@@ -1235,6 +1235,18 @@ impl UpstreamRunner for UpstreamManager {
     }
 }
 
+impl super::mail::Upstreams for UpstreamManager {
+    fn lookup(&self, account_id: &str) -> (Option<super::mail::Handle>, Option<UpstreamError>) {
+        let (h, err) = UpstreamManager::lookup(self, account_id);
+        (
+            h.map(|h| super::mail::Handle {
+                upstream: h.upstream,
+            }),
+            err,
+        )
+    }
+}
+
 #[async_trait::async_trait]
 impl super::submission::Manager for UpstreamManager {
     fn lookup(&self, account_id: &str) -> (Option<Arc<dyn Upstream>>, Option<UpstreamError>) {
