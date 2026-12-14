@@ -35,7 +35,9 @@ pub struct Aad<'a> {
 
 impl Aad<'_> {
     fn bytes(&self) -> Vec<u8> {
-        [self.table, self.row_id, self.column].join("\0").into_bytes()
+        [self.table, self.row_id, self.column]
+            .join("\0")
+            .into_bytes()
     }
 }
 
@@ -227,11 +229,11 @@ mod tests {
                     &sealed,
                 ),
             ),
+            ("other purpose", k.open(PURPOSE_PROXY_SECRET, ROW, &sealed)),
             (
-                "other purpose",
-                k.open(PURPOSE_PROXY_SECRET, ROW, &sealed),
+                "other key",
+                other.open(PURPOSE_UPSTREAM_SECRET, ROW, &sealed),
             ),
-            ("other key", other.open(PURPOSE_UPSTREAM_SECRET, ROW, &sealed)),
             ("tampered", k.open(PURPOSE_UPSTREAM_SECRET, ROW, &tampered)),
             (
                 "unknown version",

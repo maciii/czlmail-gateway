@@ -124,8 +124,8 @@ async fn derive(
     // The semaphore is never closed, so the permit is always granted.
     let _slot = HASH_SLOTS.acquire().await.ok();
     tokio::task::spawn_blocking(move || {
-        let params = Params::new(memory, time, u32::from(threads), Some(key_len))
-            .map_err(Error::Argon2)?;
+        let params =
+            Params::new(memory, time, u32::from(threads), Some(key_len)).map_err(Error::Argon2)?;
         let mut out = vec![0u8; key_len];
         Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
             .hash_password_into(password.as_bytes(), &salt, &mut out)
