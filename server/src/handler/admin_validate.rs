@@ -6,7 +6,7 @@ use super::admin::{Error, null_default};
 use crate::model::{PROXY_CUSTOM, PROXY_FOLLOW, PROXY_NONE, ROLE_ADMIN, ROLE_USER};
 use crate::pkg::netx;
 use crate::service::accounts::{NewUser, normalize_email};
-use crate::service::oauth_flow::ProxyInput;
+use crate::service::upstreams::ProxyInput;
 
 pub const MIN_PASSWORD_LEN: usize = 10;
 pub const MAX_PASSWORD_LEN: usize = 256;

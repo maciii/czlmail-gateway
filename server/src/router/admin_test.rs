@@ -27,12 +27,13 @@ use crate::service::invalidation::Invalidations;
 use crate::service::mailindex::States;
 use crate::service::masterkey::load_keyring;
 use crate::service::oauth;
-use crate::service::oauth_flow::{OAuth, ProxyInput, UpstreamRunner, UpstreamWriter};
+use crate::service::oauth_flow::{OAuth, UpstreamRunner, UpstreamWriter};
 use crate::service::ratelimit::{LIMIT_LOGIN_USER, RateLimiter};
 use crate::service::settings::Settings;
 use crate::service::submission;
 use crate::service::system::{System, SystemOptions};
 use crate::service::upstream;
+use crate::service::upstreams::ProxyInput;
 
 const MASTER_KEY: [u8; 32] = [7; 32];
 const OWNER_PW: &str = "correct horse battery";
