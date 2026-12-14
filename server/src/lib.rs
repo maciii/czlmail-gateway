@@ -30,6 +30,8 @@ pub mod runtime_boot;
 
 #[cfg(feature = "provider-source")]
 pub mod native_provider;
+#[cfg(feature = "provider-source")]
+pub mod native_fleet;
 
 #[cfg(feature = "offline-protocol")]
 pub mod legacy_rotation;

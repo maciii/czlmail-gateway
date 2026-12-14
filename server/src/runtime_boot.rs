@@ -85,7 +85,8 @@ impl PreparedRuntime{
         let (index,events)=self.host.owned_provider_context(user,account,lease)?;
         let catalogue=self.lease.open_main().map_err(|_|ProviderError::Account)?;
         let provider=NativeAccount::own(&catalogue,&self.ring,user,account,lease,explicit)?;
-        Ok(NativePorts::new(account.into(),index,provider,events))
+        let journal=crate::native_provider::Journal::open(self.lease.root(),account)?;
+        Ok(NativePorts::new(account.into(),index,provider,events,journal))
     }
 
 

@@ -140,6 +140,15 @@ impl CatalogueLease{
         exclusive_copy_file(&self.path.join("gateway.sqlite"))
     }
     pub(crate) fn root(&self)->&Path{&self.path}
+    #[cfg(feature="provider-source")]
+    pub(crate) fn account_index_exists(&self,account:&str)->Result<bool,SchemaError>{
+        if !crate::mailindex::Index::valid_id(account){return Err(SchemaError::Ownership);}
+        let root=self.path.join("upstreams");
+        directory(&root)?;
+        let candidate=root.join(format!("{account}.sqlite"));
+        if exists(&candidate)?{leaf(&candidate)?;return Ok(true);}
+        Ok(false)
+    }
     pub fn create_account_index(&mut self,account:&str,now:DateTime<Utc>)->Result<(),SchemaError>{
         if !crate::mailindex::Index::valid_id(account){return Err(SchemaError::Ownership);}
         let root=self.path.join("upstreams");
@@ -159,6 +168,22 @@ impl CatalogueLease{
         Ok(())
     }
 }
+#[cfg(feature="provider-source")]
+pub(crate) fn owned_provider_attempt_path(root:&Path)->Result<PathBuf,SchemaError>{
+    // This name is independent of upstream folders and hidden from Go.
+    let verified=canonical_dir(root)?;
+    let path=verified.join(".czlmail-rust-provider-intents.sqlite");
+    if !exists(&path)? {
+        match new_file(&path){
+            Ok(file)=>file.sync_all().map_err(fs_error)?,
+            Err(_) if exists(&path)?=>{},
+            Err(e)=>return Err(e),
+        }
+    }
+    leaf(&path)?;
+    Ok(path)
+}
+
 fn inspect(db:&Connection,layouts:&[(&str,&[&str])])->Result<(),SchemaError>{
     for (table,columns) in layouts{
         let is_table:bool=db.query_row(

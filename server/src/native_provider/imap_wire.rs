@@ -293,7 +293,7 @@ impl ImapSession{
         login.extend_from_slice(&quoted(endpoint.username.as_bytes())?);
         login.push(b' ');
         login.extend_from_slice(&quoted(&endpoint.password)?);
-        wire.run(&login,Effect::ReadOnly,false)?;
+        wire.run(&login,Effect::ReadOnly,false).map_err(|e|if e==Error::Rejected{Error::Authentication}else{e})?;
         let caps=capabilities(&mut wire)?;
         Ok(Self{wire,caps,selected:None})
     }

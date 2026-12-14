@@ -183,6 +183,9 @@ impl<A: Authenticator> Application<A> {
         self.gateway.finish_runner(lease)
     }
 
+    pub(crate) fn update_runner(&mut self,lease:&RunnerLease,status:Status)->Result<bool,Error>{
+        self.gateway.update_runner(lease,status)
+    }
     pub fn retire_runner(&mut self, id: &str) {
         self.gateway.retire_runner(id);
     }

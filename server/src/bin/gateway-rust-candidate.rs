@@ -70,11 +70,35 @@ fn serve()->Result<(),&'static str>{
     }
     let upload=prepared.claim_uploads(UploadIds).map_err(|_|"could not own the candidate upload directory")?;
     prepared.host().mount_catalogue_retention().map_err(|_|"could not own candidate scheduled tasks")?;
+    #[cfg(feature="provider-source")]
+    let native={
+        use czlmail_gateway::native_fleet::NativeSelection;
+        let setting=|name|->Result<String,&'static str>{
+            env::var_os(name).map(|s|s.into_string().map_err(|_|"invalid native provider selection")).transpose()
+                .map(Option::unwrap_or_default)
+        };
+        let imap=setting("GATEWAY_RUST_NATIVE_IMAP_IDS")?;
+        let smtp=setting("GATEWAY_RUST_NATIVE_SMTP_IDS")?;
+        let selection=NativeSelection::parse(&imap,&smtp).map_err(|_|"invalid native provider selection")?;
+        if !selection.is_empty()&&!matches!(mode,DataMode::ClosedGoCopy){
+            return Err("native providers require an explicit closed-copy launch");
+        }
+        prepared.prepare_native_fleet(selection,utc()).map_err(|_|"could not prepare selected native accounts")?
+    };
+    #[cfg(not(feature="provider-source"))]
+    if env::var_os("GATEWAY_RUST_NATIVE_IMAP_IDS").is_some()||env::var_os("GATEWAY_RUST_NATIVE_SMTP_IDS").is_some(){
+        return Err("native providers require the explicit provider-source build feature");
+    }
     let cancelled=Shutdown::default();
     let trigger=cancelled.clone();
     ctrlc::set_handler(move||trigger.begin()).map_err(|_|"could not install candidate shutdown hook")?;
     let listener=prepared.host().bind_rust_candidate(true).map_err(|_|"could not bind the opted-in loopback candidate")?;
-    let account_writes=DetachedRoutes::new(); 
+    let mut account_writes=DetachedRoutes::new();
+    #[cfg(feature="provider-source")]
+    {
+        native.install(&mut account_writes).map_err(|_|"could not mount native account routes")?;
+        native.start_after_listener(&listener).map_err(|_|"could not activate the selected IMAP workers")?;
+    }
     let routes=OwnedRequestRoutes{jmap:&account_writes,blobs:Some(&upload),retained_mail:true,
         event_streams:true,maintenance_run_now:true,system_status:true};
     let outcome={
@@ -82,6 +106,8 @@ fn serve()->Result<(),&'static str>{
         listener.serve(&mut kernel,cancelled)
     };
     drop(account_writes);
+    #[cfg(feature="provider-source")]
+    drop(native);
     drop(upload);
     if prepared.close().is_err(){return Err("candidate graph did not drain");}
     outcome.map_err(|_|"candidate HTTP transport stopped unsuccessfully")

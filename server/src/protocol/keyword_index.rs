@@ -108,7 +108,10 @@ impl<P: AccountKeywordProvider> KeywordBackend for OwnedKeywordIndex<P> {
             &mut self.db, id, &target.mailbox, target.uid, epoch, &words, modseq,
         ).map_err(|_| Error::Storage)? {
             ObservationCommit::Applied(states) => {
-                if let Some(states) = states.as_ref() { self.provider.on_index_commit(states); }
+                match states.as_ref() {
+                    Some(states)=>self.provider.on_index_commit(states),
+                    None=>self.provider.on_index_commit(&BTreeMap::new()),
+                }
                 Ok(())
             }
             ObservationCommit::Obsolete => Err(Error::Unavailable),
@@ -140,7 +143,10 @@ impl<P: AccountKeywordProvider> KeywordRecoveryBackend for OwnedKeywordIndex<P> 
         ).map_err(|_| Error::Storage)?;
         Ok(match result {
             ObservationCommit::Applied(states) => {
-                if let Some(states) = states.as_ref() { self.provider.on_index_commit(states); }
+                match states.as_ref() {
+                    Some(states)=>self.provider.on_index_commit(states),
+                    None=>self.provider.on_index_commit(&BTreeMap::new()),
+                }
                 self.provider.reconciliation_committed();
                 RepairCommit::Current
             }

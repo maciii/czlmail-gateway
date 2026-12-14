@@ -32,6 +32,7 @@ use crate::maintenance::TASKS;
 /// returns true. The host never releases custody of a pending worker's root.
 pub trait FixtureWorker {
     fn stop_and_poll(&mut self)->bool;
+    fn observed_status(&self)->Option<Status>{None}
 }
 struct Worker{
     lease:RunnerLease,
@@ -144,6 +145,7 @@ impl<A:Authenticator> DetachedHost<A>{
         }
         let mut db=self.gateway.own_folder_sync_db(account,lease).map_err(|_|ProviderError::Account)?;
         db.busy_timeout(Duration::from_secs(5)).map_err(|_|ProviderError::Protocol)?;
+        db.pragma_update(None,"synchronous","FULL").map_err(|_|ProviderError::Protocol)?;
         let events=self.gateway.application_ref().detached_emitter(account,lease,&self.events)
             .map_err(|_|ProviderError::Account)?;
         Ok((db,events))
@@ -301,6 +303,13 @@ impl<A:Authenticator> DetachedHost<A>{
         if self.quiescing{return Some(draining());}
         self.gateway.route_detached_bundle(req,ports)
     }
+    #[cfg(feature="socket-host")]
+    fn project_worker_reports(&mut self){
+        if self.quiescing{return;}
+        let statuses=self.workers.values().filter_map(|worker|
+            worker.owner.observed_status().map(|s|(worker.lease.clone(),s))).collect::<Vec<_>>();
+        for (lease,status) in statuses{let _=self.gateway.application().update_runner(&lease,status);}
+    }
     /// Stop new requests, finish owned subscriptions, and retire worker tokens.
     /// Requests are in-process and borrow this host, so exclusive borrow means
     /// there is no in-flight HTTP handling through this owner at this point.
@@ -348,6 +357,7 @@ impl<A:Authenticator,S:UploadIdentitySource> crate::server_transport::Kernel for
         self.host.dispatch_from_transport(request,socket_peer,self.ports,now,||std::time::SystemTime::now().into())
     }
     fn work_cycle(&mut self){
+        self.host.project_worker_reports();
         let tick=std::time::Instant::now();
         if self.next_retention.is_some_and(|deadline|tick>=deadline){
             let time=std::time::SystemTime::now().into();

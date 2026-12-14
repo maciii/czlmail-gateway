@@ -52,6 +52,8 @@ pub trait AccountDelivery {
     fn deliver(&mut self, draft: &Draft, envelope: &Envelope) -> Result<Acceptance, DeliveryFailure>;
     fn now(&self) -> DateTime<Utc>;
     fn committed_state(&mut self, _state: &str) {}
+    /// A durable provider fence may be cleared only after old history committed.
+    fn delivery_indexed(&mut self)->bool{true}
     /// Explicit opt-in to account-owned synthetic Sent actions.
     fn supports_post_send(&self)->bool{false}
     fn mail_state(&mut self)->Result<String,DeliveryFailure>{Err(DeliveryFailure::Unavailable)}
@@ -309,7 +311,7 @@ fn create<D: AccountDelivery>(
             VALUES(?,'EmailSubmission',?,'created',?)",params![account,id,ts])?;
         tx.commit()
     })();
-    if written.is_err() {
+    if written.is_err() || !owned.delivery.delivery_indexed() {
         // Preserve the original "accepted but not recorded" outcome: do not
         // invite a duplicate send. This in-memory fence is not durable.
         owned.suspended=true;

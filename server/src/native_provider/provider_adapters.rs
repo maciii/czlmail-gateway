@@ -12,17 +12,52 @@ use crate::protocol::{
 };
 use chrono::{DateTime,Utc};
 use rusqlite::{Connection,OptionalExtension,params};
-use std::{cell::{RefCell,RefMut},collections::{BTreeMap,BTreeSet},num::NonZeroU64,rc::Rc};
+use std::{collections::{BTreeMap,BTreeSet},num::NonZeroU64,sync::{Arc,Mutex,MutexGuard,TryLockError}};
+use super::provider_journal::{Attempt,Kind};
 
-struct Owner{account:String,index:Connection,provider:NativeAccount,events:ScopedEventEmitter}
-#[derive(Clone)]
-pub struct NativePorts(Rc<RefCell<Owner>>);
-impl NativePorts{
-    pub(crate) fn new(account:String,index:Connection,provider:NativeAccount,events:ScopedEventEmitter)->Self{
-        Self(Rc::new(RefCell::new(Owner{account,index,provider,events})))
+struct Owner{
+    account:String,index:Connection,provider:NativeAccount,events:ScopedEventEmitter,
+    journal:super::Journal,keyword_attempt:Option<Attempt>,submission_attempt:Option<Attempt>,
+}
+impl Owner{
+    fn unblocked(&self)->Result<(),ProviderError>{
+        if self.provider.writes_blocked()||!self.journal.clear_for_write()?{
+            return Err(ProviderError::Uncertain);
+        }
+        Ok(())
     }
-    fn owner(&self)->Result<RefMut<'_,Owner>,ProviderError>{
-        self.0.try_borrow_mut().map_err(|_|ProviderError::Account)
+    fn begin(&self,kind:Kind)->Result<Attempt,ProviderError>{
+        self.unblocked()?;
+        self.journal.begin(kind)
+    }
+    fn finish(&mut self,attempt:Attempt)->Result<(),ProviderError>{
+        if self.journal.complete(attempt).is_err(){
+            self.provider.require_reconcile();
+            return Err(ProviderError::Uncertain);
+        }
+        Ok(())
+    }
+    fn failed(&mut self,attempt:Attempt,e:ProviderError,partial:bool)->ProviderError{
+        if partial||e==ProviderError::Uncertain{
+            self.provider.require_reconcile();
+            return ProviderError::Uncertain;
+        }
+        match self.finish(attempt){Ok(())=>e,Err(clear)=>clear}
+    }
+}
+#[derive(Clone)]
+pub struct NativePorts(Arc<Mutex<Owner>>);
+impl NativePorts{
+    pub(crate) fn new(account:String,index:Connection,provider:NativeAccount,events:ScopedEventEmitter,
+        journal:super::Journal
+    )->Self{
+        Self(Arc::new(Mutex::new(Owner{account,index,provider,events,journal,keyword_attempt:None,submission_attempt:None})))
+    }
+    fn owner(&self)->Result<MutexGuard<'_,Owner>,ProviderError>{
+        self.0.try_lock().map_err(|e|match e{
+            TryLockError::WouldBlock=>ProviderError::Busy,
+            TryLockError::Poisoned(_)=>ProviderError::Protocol,
+        })
     }
 
     /// Compare a real native read-only UID snapshot with the exact owned
@@ -45,12 +80,39 @@ impl NativePorts{
     pub fn reconcile_owned_index(&self,when:DateTime<Utc>)
         ->Result<super::ReconcileReport,ProviderError>{
         let mut owner=self.owner()?;
+        owner.unblocked()?;
         let Owner{index,provider,events,..}=&mut *owner;
         let report=super::native_reconcile::apply(index,provider,when)?;
         if !report.states.is_empty(){let _=events.committed(&report.states);}
         Ok(report)
     }
-    pub fn blocked(&self)->bool{self.owner().map_or(true,|a|a.provider.writes_blocked())}
+
+    pub(super) fn worker_tick(&self,when:DateTime<Utc>)->Result<InitialResult,ProviderError>{
+        let owner=self.owner()?;
+        owner.unblocked()?;
+        let ready:bool=owner.index.query_row("SELECT ready FROM index_meta WHERE id=1",[],|r|r.get(0))
+            .map_err(|_|ProviderError::Protocol)?;
+        drop(owner);
+        let result=if ready{
+            self.reconcile_owned_index(when).map(|report|InitialResult::Ready{
+                imported:report.created,states:report.states,
+            })
+        }else{
+            self.first_import(when)
+        };
+        if matches!(&result,Err(ProviderError::Protocol|ProviderError::Transport|ProviderError::Rejected|ProviderError::Authentication)){
+            if let Ok(mut owner)=self.owner(){owner.provider.close();}
+        }
+        result
+    }
+    pub(super) fn bind_worker_stop(&self,stop:Arc<std::sync::atomic::AtomicBool>)->Result<(),ProviderError>{
+        self.owner()?.provider.attach_stop(stop)
+    }
+    pub(crate) fn has_smtp(&self)->Result<bool,ProviderError>{Ok(self.owner()?.provider.has_smtp())}
+    pub(super) fn close_worker_session(&self){
+        if let Ok(mut owner)=self.0.lock(){owner.provider.close();}
+    }
+    pub fn blocked(&self)->bool{self.owner().map_or(true,|a|a.unblocked().is_err())}
 }
 
 #[derive(Debug,thiserror::Error)]
@@ -73,7 +135,7 @@ impl NativePorts{
     pub fn first_import(&self,when:DateTime<Utc>)->Result<InitialResult,ProviderError>{
         use super::initial_index::{self,Marker};
         let mut owner=self.owner()?;
-        if owner.provider.writes_blocked(){return Err(ProviderError::Uncertain);}
+        owner.unblocked()?;
         let observed=owner.provider.list_folders()?;
         let folders=initial_index::roster(&mut owner.index,&observed)?;
         let roster=folders.iter().map(|p|p.name.clone()).collect::<BTreeSet<_>>();
@@ -90,6 +152,7 @@ impl NativePorts{
                 if imported==NEW_PER_PASS{return Ok(InitialResult::More{imported});}
                 let observation=flags.get(&uid).ok_or(ProviderError::Unsupported)?;
                 let raw=owner.provider.fetch_initial(&mailbox.name,point.uid_validity,uid)?;
+                if !owner.provider.ready(){return Err(ProviderError::Account);}
                 initial_index::store_initial(&mut owner.index,&mailbox.public,point.uid_validity,uid,&observation.flags,
                     observation.modseq,raw,when.clone())?;
                 known.insert(uid);
@@ -108,6 +171,7 @@ impl NativePorts{
             }
         }
         let markers=complete.into_iter().map(|(_,marker)|marker).collect::<Vec<_>>();
+        if !owner.provider.ready(){return Err(ProviderError::Account);}
         let states=initial_index::publish(&mut owner.index,&markers,when)?;
         let _=owner.events.committed(&states);
         Ok(InitialResult::Ready{imported,states})
@@ -163,7 +227,7 @@ fn clock()->DateTime<Utc>{std::time::SystemTime::now().into()}
 impl AccountAppender for NativePorts{
     fn ready(&mut self)->Result<(),ImportError>{
         let owner=self.owner().map_err(import_error)?;
-        if owner.provider.writes_blocked(){Err(ImportError::Uncertain)}else{Ok(())}
+        owner.unblocked().map_err(import_error)
     }
     fn multiple_mailboxes(&self)->bool{false}
     fn draft_nonce(&mut self)->Option<[u8;16]>{
@@ -182,7 +246,11 @@ impl AccountAppender for NativePorts{
         // rather than pretending the request bytes are the committed record.
         append::facts(raw).map_err(|_|ImportError::Rejected)?;
         let date=received.format("%d-%b-%Y %H:%M:%S %z").to_string();
-        let ack=owner.provider.append(&folder.name,raw,words,&date).map_err(import_error)?;
+        let attempt=owner.begin(Kind::Append).map_err(import_error)?;
+        let ack=match owner.provider.append(&folder.name,raw,words,&date){
+            Ok(ack)=>ack,
+            Err(e)=>return Err(import_error(owner.failed(attempt,e,false))),
+        };
         let AppendAck::IndexedUid{uid_validity,uid}=ack else{
             owner.provider.require_reconcile();
             return Ok(Appended::MissingIndex);
@@ -199,6 +267,10 @@ impl AccountAppender for NativePorts{
         match committed{
             Ok(committed)=>{
                 let _=owner.events.committed(&committed.states);
+                // The provider accepted this mail and the old index committed.
+                // If clearing the sidecar fails, preserve this successful ID;
+                // the persisted fence refuses following writes.
+                let _=owner.finish(attempt);
                 Ok(Appended::Indexed(committed.id))
             }
             Err(_)=>{
@@ -224,9 +296,20 @@ impl AccountDelivery for NativePorts{
     }
     fn deliver(&mut self,draft:&Draft,envelope:&Envelope)->Result<Acceptance,DeliveryFailure>{
         let mut owner=self.owner().map_err(delivery_error)?;
-        owner.provider.send(&envelope.from,&envelope.recipients,&draft.bytes).map_err(delivery_error)?;
+        let attempt=owner.begin(Kind::Submit).map_err(delivery_error)?;
+        match owner.provider.send(&envelope.from,&envelope.recipients,&draft.bytes){
+            Ok(())=>owner.submission_attempt=Some(attempt),
+            Err(e)=>return Err(delivery_error(owner.failed(attempt,e,false))),
+        }
+        // The outer SubmissionWriter has not recorded the old submission yet.
         Ok(Acceptance{sent_email:None,sent_thread:None,delivered_message_id:Some(draft.message_id.clone())})
     }
+    fn delivery_indexed(&mut self)->bool{
+        let Ok(mut owner)=self.0.lock() else{return false;};
+        let Some(attempt)=owner.submission_attempt.take() else{return false;};
+        owner.finish(attempt).is_ok()
+    }
+
     fn now(&self)->DateTime<Utc>{clock()}
     fn committed_state(&mut self,state:&str){
         if let Ok(owner)=self.owner(){let _=owner.events.committed(&BTreeMap::from([("EmailSubmission",state.into())]));}
@@ -241,7 +324,7 @@ impl AccountKeywordProvider for NativePorts{
     }
     fn ready(&mut self)->Result<(),KeywordWorkerError>{
         let owner=self.owner().map_err(keyword_error)?;
-        if owner.provider.writes_blocked(){Err(KeywordWorkerError::Unavailable)}else{Ok(())}
+        owner.unblocked().map_err(keyword_error)
     }
     fn select(&mut self,placement:&Placement)->Result<(),KeywordWorkerError>{
         let mut owner=self.owner().map_err(keyword_error)?;
@@ -258,6 +341,9 @@ impl AccountKeywordProvider for NativePorts{
             "\\seen"=>"$seen".to_owned(),"\\flagged"=>"$flagged".to_owned(),"\\draft"=>"$draft".to_owned(),
             "\\answered"=>"$answered".to_owned(),_=>s.to_ascii_lowercase(),
         }).collect();
+        if owner.keyword_attempt.is_none(){
+            owner.keyword_attempt=Some(owner.begin(Kind::Keywords).map_err(keyword_error)?);
+        }
         owner.provider.delta_keywords(&box_info.name,box_info.epoch,placement.uid,mode,&words).map_err(keyword_error)
     }
     fn fetch(&mut self,placement:&Placement)->Result<ObservedKeywords,KeywordWorkerError>{
@@ -273,12 +359,19 @@ impl AccountKeywordProvider for NativePorts{
     }
 
     fn reconciliation_committed(&mut self){
-        if let Ok(mut owner)=self.owner(){owner.provider.keywords_reconciled();}
+        if let Ok(mut owner)=self.0.lock(){
+            owner.provider.keywords_reconciled();
+            if let Some(attempt)=owner.keyword_attempt.take(){let _=owner.finish(attempt);}
+        }
     }
     fn on_index_commit(&mut self,states:&BTreeMap<&'static str,String>){
-        if let Ok(owner)=self.owner(){let _=owner.events.committed(states);}
+        if let Ok(mut owner)=self.0.lock(){
+            if let Some(attempt)=owner.keyword_attempt.take(){let _=owner.finish(attempt);}
+            let _=owner.events.committed(states);
+        }
     }
 }
+
 
 fn batch_error(e:ProviderError)->crate::protocol::batch_email::WriteError{
     use crate::protocol::batch_email::WriteError as W;
@@ -302,18 +395,14 @@ fn targets(owner:&Owner,ids:&[String])->Result<Vec<super::native_mutate_index::P
     }
     Ok(answer)
 }
-fn batch_failure(owner:&mut Owner,error:ProviderError,partial:bool)->crate::protocol::batch_email::WriteError{
-    if partial||error==ProviderError::Uncertain{
-        owner.provider.require_reconcile();
-        return crate::protocol::batch_email::WriteError::Uncertain;
-    }
-    batch_error(error)
+fn batch_failure(owner:&mut Owner,attempt:Attempt,error:ProviderError,partial:bool)->crate::protocol::batch_email::WriteError{
+    batch_error(owner.failed(attempt,error,partial))
 }
 impl crate::protocol::batch_index::AccountMutator for NativePorts{
     fn ready(&mut self)->Result<(),crate::protocol::batch_email::WriteError>{
         use crate::protocol::batch_email::WriteError as W;
         let owner=self.owner().map_err(batch_error)?;
-        if owner.provider.writes_blocked(){return Err(W::Uncertain);}
+        owner.unblocked().map_err(batch_error)?;
         let ready:bool=owner.index.query_row("SELECT ready FROM index_meta WHERE id=1",[],|r|r.get(0))
             .map_err(|_|W::Storage)?;
         if !ready{return Err(W::Offline{state:"connecting",code:503});}
@@ -330,37 +419,39 @@ impl crate::protocol::batch_index::AccountMutator for NativePorts{
         let mut owner=self.owner().map_err(batch_error)?;
         let placements=targets(&owner,ids)?;
         let dest=old::mailbox(&owner.index,target).map_err(|_|W::Storage)?.filter(|p|p.epoch!=0).ok_or(W::Missing)?;
+        let attempt=owner.begin(Kind::Move).map_err(batch_error)?;
         let mut changed=false;
         for p in placements.iter().filter(|p|p.mailbox!=target){
             let receipt=match owner.provider.move_uid(&p.name,p.epoch,p.uid,&dest.name){
-                Ok(receipt)=>receipt,Err(e)=>return Err(batch_failure(&mut owner,e,changed)),
+                Ok(receipt)=>receipt,Err(e)=>return Err(batch_failure(&mut owner,attempt,e,changed)),
             };
             if receipt.dest_epoch!=dest.epoch||owner.provider.observe_one(&dest.name,dest.epoch,receipt.dest_uid).is_err(){
-                return Err(batch_failure(&mut owner,ProviderError::Uncertain,true));
+                return Err(batch_failure(&mut owner,attempt,ProviderError::Uncertain,true));
             }
             let states=match old::move_ack(&mut owner.index,p,target,&dest,receipt.dest_uid,clock()){
-                Ok(s)=>s,Err(_)=>return Err(batch_failure(&mut owner,ProviderError::Uncertain,true)),
+                Ok(s)=>s,Err(_)=>return Err(batch_failure(&mut owner,attempt,ProviderError::Uncertain,true)),
             };
             let _=owner.events.committed(&states);
             changed=true;
         }
-        Ok(())
+        owner.finish(attempt).map_err(batch_error)
     }
     fn destroy_acknowledged(&mut self,ids:&[String])->Result<(),crate::protocol::batch_email::WriteError>{
         let mut owner=self.owner().map_err(batch_error)?;
         let placements=targets(&owner,ids)?;
+        let attempt=owner.begin(Kind::Destroy).map_err(batch_error)?;
         let mut changed=false;
         for p in &placements{
             if let Err(e)=owner.provider.remove_uid(&p.name,p.epoch,p.uid){
-                return Err(batch_failure(&mut owner,e,changed));
+                return Err(batch_failure(&mut owner,attempt,e,changed));
             }
             let states=match super::native_mutate_index::destroy_ack(&mut owner.index,p,clock()){
-                Ok(s)=>s,Err(_)=>return Err(batch_failure(&mut owner,ProviderError::Uncertain,true)),
+                Ok(s)=>s,Err(_)=>return Err(batch_failure(&mut owner,attempt,ProviderError::Uncertain,true)),
             };
             let _=owner.events.committed(&states);
             changed=true;
         }
-        Ok(())
+        owner.finish(attempt).map_err(batch_error)
     }
     fn keywords_acknowledged(&mut self,ids:&[String],delta:&crate::protocol::batch_email::Delta)
         ->Result<(),crate::protocol::batch_email::WriteError>{
@@ -371,27 +462,29 @@ impl crate::protocol::batch_index::AccountMutator for NativePorts{
         let placements=targets(&owner,ids)?;
         let add: BTreeSet<String>=delta.add.iter().cloned().collect();
         let rem: BTreeSet<String>=delta.remove.iter().cloned().collect();
+        if add.is_empty()&&rem.is_empty(){return Ok(());}
+        let attempt=owner.begin(Kind::Keywords).map_err(batch_error)?;
         let mut changed=false;
         for p in &placements{
             let epoch=NonZeroU32::new(p.epoch).ok_or(W::Storage)?;
             for (mode,flags) in [(StoreMode::Add,&add),(StoreMode::Remove,&rem)]{
                 if flags.is_empty(){continue;}
                 if let Err(e)=owner.provider.delta_keywords(&p.name,p.epoch,p.uid,mode,flags){
-                    return Err(batch_failure(&mut owner,e,changed));
+                    return Err(batch_failure(&mut owner,attempt,e,changed));
                 }
                 changed=true;
             }
             let observed=match owner.provider.observe_one(&p.name,p.epoch,p.uid){
                 Ok(t) if add.is_subset(&t.flags)&&rem.is_disjoint(&t.flags)=>t,
-                _=>return Err(batch_failure(&mut owner,ProviderError::Uncertain,changed)),
+                _=>return Err(batch_failure(&mut owner,attempt,ProviderError::Uncertain,changed)),
             };
             let words=observed.flags.iter().map(String::as_str).collect::<BTreeSet<_>>();
             match commit_acknowledged_keywords(&mut owner.index,&p.email,&p.mailbox,p.uid,epoch,&words,observed.modseq){
                 Ok(ObservationCommit::Applied(Some(states)))=>{let _=owner.events.committed(&states);},
                 Ok(ObservationCommit::Applied(None))=>(),
-                _=>return Err(batch_failure(&mut owner,ProviderError::Uncertain,changed)),
+                _=>return Err(batch_failure(&mut owner,attempt,ProviderError::Uncertain,changed)),
             }
         }
-        Ok(())
+        owner.finish(attempt).map_err(batch_error)
     }
 }

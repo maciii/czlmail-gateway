@@ -21,10 +21,14 @@ pub enum ProviderError{
     Address,
     #[error("the provider's stored credentials are unavailable")]
     Key,
+    #[error("provider account operation is busy")]
+    Busy,
     #[error("provider transport unavailable")]
     Transport,
     #[error("provider protocol reply could not be validated")]
     Protocol,
+    #[error("provider authentication was declined")]
+    Authentication,
     #[error("provider declined authentication or a command")]
     Rejected,
     #[error("provider outcome was not acknowledged; do not automatically replay")]

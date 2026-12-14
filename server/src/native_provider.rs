@@ -2,12 +2,16 @@
 //! existing active Rust lease, matching Go catalogue owner, and an explicit
 //! launch permit. The candidate CLI does not start any providers.
 mod provider_policy;
+mod provider_journal;
+pub(crate) use provider_journal::Journal;
 mod tls_provider;
 mod imap_wire;
 mod smtp_wire;
 mod native_append;
 mod native_mutate_index;
 mod native_reconcile;
+pub(crate) mod native_worker;
+pub(crate) fn new_alias_id()->Option<String>{native_append::id('i',13,20).ok()}
 mod initial_index;
 mod provider_adapters;
 pub use provider_adapters::{InitialResult,NativePorts,NativeSyncError};
@@ -25,6 +29,7 @@ pub struct NativeAccount{
     lease:RunnerLease,
     imap:Option<imap_wire::ImapSession>,
     write_uncertain:Option<Fence>,
+    worker_stop:Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum Fence{Keywords,General}
@@ -34,12 +39,20 @@ impl NativeAccount{
     )->Result<Self,ProviderError>{
         let permit=ProviderPermit::own(catalogue,explicit,user,account)?;
         let profile=provider_policy::imap_profile(catalogue,ring,&permit)?;
-        Ok(Self{profile,lease:lease.clone(),imap:None,write_uncertain:None})
+        Ok(Self{profile,lease:lease.clone(),imap:None,write_uncertain:None,worker_stop:None})
     }
-    pub fn ready(&self)->bool{self.lease.live()}
-    pub fn writes_blocked(&self)->bool{self.write_uncertain.is_some()||!self.lease.live()}
+    pub fn ready(&self)->bool{
+        self.lease.live()&&!self.worker_stop.as_ref().is_some_and(|s|s.load(std::sync::atomic::Ordering::Acquire))
+    }
+    pub fn writes_blocked(&self)->bool{self.write_uncertain.is_some()||!self.ready()}
+    pub(super) fn attach_stop(&mut self,stop:std::sync::Arc<std::sync::atomic::AtomicBool>)->Result<(),ProviderError>{
+        if self.worker_stop.is_some()||!self.lease.live(){return Err(ProviderError::Account);}
+        self.worker_stop=Some(stop);
+        Ok(())
+    }
+    pub(super) fn has_smtp(&self)->bool{self.profile.smtp.is_some()}
     fn read_session(&mut self)->Result<&mut imap_wire::ImapSession,ProviderError>{
-        if !self.lease.live(){return Err(ProviderError::Account);}
+        if !self.ready(){return Err(ProviderError::Account);}
         if self.imap.is_none(){self.imap=Some(imap_wire::ImapSession::connect(&self.profile.imap)?);}
         self.imap.as_mut().ok_or(ProviderError::Transport)
     }
