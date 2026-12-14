@@ -24,7 +24,19 @@ pub fn init() {
         .unwrap_or(LevelFilter::INFO);
     // A second call (tests) keeps the first logger.
     let _ = Registry::default()
-        .with(JsonLayer.with_filter(level))
+        .with(JsonLayer { captured: false }.with_filter(level))
+        .try_init();
+}
+
+/// Installs the same logger at debug for the gateway's own events, written through
+/// the test harness's captured output: a test's logs show only when it fails.
+#[cfg(feature = "test-support")]
+pub fn init_test() {
+    let ours = tracing_subscriber::filter::filter_fn(|m| {
+        m.target().starts_with("czlmail_gateway") && *m.level() <= Level::DEBUG
+    });
+    let _ = Registry::default()
+        .with(JsonLayer { captured: true }.with_filter(ours))
         .try_init();
 }
 
@@ -52,7 +64,10 @@ fn parse_level(v: &str) -> Option<LevelFilter> {
     })
 }
 
-struct JsonLayer;
+struct JsonLayer {
+    /// Writes with `print!`, which the test harness captures per test.
+    captured: bool,
+}
 
 /// Fields recorded on a span, kept in its extensions.
 struct SpanFields(Map<String, Value>);
@@ -136,6 +151,10 @@ where
             let _ = write!(line, ",{}:{v}", Value::String(k.clone()));
         }
         line.push_str("}\n");
+        if self.captured {
+            print!("{line}");
+            return;
+        }
         // Losing a log line to a closed stdout is not worth failing the caller.
         let _ = std::io::stdout().lock().write_all(line.as_bytes());
     }
