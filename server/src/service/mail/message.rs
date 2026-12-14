@@ -5,7 +5,7 @@ use std::task::{Context, Poll};
 
 use sqlx::{AssertSqlSafe, SqlitePool};
 use tokio::fs::File;
-use tokio::io::{AsyncRead, AsyncReadExt, ReadBuf};
+use tokio::io::{AsyncRead, ReadBuf};
 
 use super::body::{BodyLists, build_body};
 use super::cache::cache_key;
@@ -139,9 +139,23 @@ impl Service {
         } else {
             limit
         };
-        let f = self.open_section(a, &m.row.id, section).await?;
-        let mut out = Vec::new();
-        f.take(limit).read_to_end(&mut out).await?;
+        let f = self
+            .open_section(a, &m.row.id, section)
+            .await?
+            .into_std()
+            .await;
+        // One trip to the blocking pool: through tokio's File every read is
+        // one, and read_to_end starts at 32 bytes and doubles, so a 20 KB
+        // section took about ten.
+        let out = tokio::task::spawn_blocking(move || -> io::Result<Vec<u8>> {
+            use std::io::Read;
+            let len = f.metadata().map_or(0, |md| md.len()).min(limit);
+            let mut out = Vec::with_capacity(usize::try_from(len).unwrap_or(0) + 1);
+            f.take(limit).read_to_end(&mut out)?;
+            Ok(out)
+        })
+        .await
+        .map_err(io::Error::other)??;
         Ok(out)
     }
 
