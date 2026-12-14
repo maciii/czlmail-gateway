@@ -2,6 +2,7 @@
 //! existing active Rust lease, matching Go catalogue owner, and an explicit
 //! launch permit. The candidate CLI does not start any providers.
 mod provider_policy;
+mod legacy_proxy;
 pub(crate) mod oauth_https;
 pub(crate) mod oauth_access;
 mod provider_journal;
@@ -53,12 +54,14 @@ impl NativeAccount{
         let (profile,oauth,gmail)=match provider_policy::owned_kind(&catalogue,&permit)?.as_str(){
             "imap"=>(provider_policy::imap_profile(&catalogue,&ring,&permit)?,None,false),
             "microsoft"=>{
-                let profile=provider_policy::microsoft_profile(&catalogue,&permit)?;
-                (profile,Some(oauth_access::Access::owned(catalogue,ring,user,account,oauth_access::Provider::Microsoft)?),false)
+                let profile=provider_policy::microsoft_profile(&catalogue,&ring,&permit)?;
+                let proxy=profile.imap.proxy.clone();
+            (profile,Some(oauth_access::Access::owned(catalogue,ring,user,account,oauth_access::Provider::Microsoft,proxy)?),false)
             }
             "gmail"=>{
-                let profile=provider_policy::gmail_profile(&catalogue,&permit)?;
-                (profile,Some(oauth_access::Access::owned(catalogue,ring,user,account,oauth_access::Provider::Google)?),true)
+                let profile=provider_policy::gmail_profile(&catalogue,&ring,&permit)?;
+                let proxy=profile.imap.proxy.clone();
+            (profile,Some(oauth_access::Access::owned(catalogue,ring,user,account,oauth_access::Provider::Google,proxy)?),true)
             }
             _=>return Err(ProviderError::Unsupported),
         };
@@ -334,11 +337,11 @@ impl NativeAccount{
         let access=self.oauth.as_ref().ok_or(ProviderError::Authentication)?;
         let token=access.token(std::time::SystemTime::now().into(),false,false)?;
         if !self.ready(){return Err(ProviderError::Account);}
-        let first=oauth_https::gmail_send_as(token.as_str());
+        let first=oauth_https::gmail_send_as(token.as_str(),self.profile.imap.proxy.clone());
         if matches!(&first,Err(ProviderError::Authentication)){
             let refreshed=access.token(std::time::SystemTime::now().into(),true,false)?;
             if !self.ready(){return Err(ProviderError::Account);}
-            return oauth_https::gmail_send_as(refreshed.as_str());
+            return oauth_https::gmail_send_as(refreshed.as_str(),self.profile.imap.proxy.clone());
         }
         first
     }
@@ -360,11 +363,11 @@ impl NativeAccount{
         let access=self.oauth.as_ref().ok_or(ProviderError::Authentication)?;
         let token=access.token(std::time::SystemTime::now().into(),false,false)?;
         if !self.ready(){return Err(ProviderError::Account);}
-        let first=oauth_https::gmail_send(token.as_str(),raw,thread);
+        let first=oauth_https::gmail_send(token.as_str(),raw,thread,self.profile.imap.proxy.clone());
         let result=if matches!(&first,Err(ProviderError::Authentication)){
             let refreshed=access.token(std::time::SystemTime::now().into(),true,false)?;
             if !self.ready(){return Err(ProviderError::Account);}
-            oauth_https::gmail_send(refreshed.as_str(),raw,thread)
+            oauth_https::gmail_send(refreshed.as_str(),raw,thread,self.profile.imap.proxy.clone())
         }else{first};
         self.remember(result)
     }

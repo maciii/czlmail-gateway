@@ -49,6 +49,7 @@ impl Provider{
 }
 pub(super) struct Access{
     db:Connection,ring:Arc<LegacyKeyring>,owner:String,account:String,provider:Provider,
+    proxy:Option<Arc<super::legacy_proxy::Proxy>>,
 }
 fn addr_scope(scope:&str,want:&str)->bool{
     scope.split_ascii_whitespace().any(|s|s==want||s.strip_prefix("https://outlook.office.com/")==Some(want)
@@ -56,9 +57,9 @@ fn addr_scope(scope:&str,want:&str)->bool{
 }
 fn secret(s:&str)->bool{!s.is_empty()&&s.len()<=16_384&&s.bytes().all(|b|(0x21..=0x7e).contains(&b))}
 impl Access{
-    pub(super) fn owned(db:Connection,ring:Arc<LegacyKeyring>,owner:&str,account:&str,provider:Provider)->Result<Self,Error>{
+    pub(super) fn owned(db:Connection,ring:Arc<LegacyKeyring>,owner:&str,account:&str,provider:Provider,proxy:Option<Arc<super::legacy_proxy::Proxy>>)->Result<Self,Error>{
         db.pragma_update(None,"synchronous","FULL").map_err(|_|Error::Protocol)?;
-        let value=Self{db,ring,owner:owner.into(),account:account.into(),provider};
+        let value=Self{db,ring,owner:owner.into(),account:account.into(),provider,proxy};
         // Verify the encrypted old grant without refreshing or retaining a
         // decrypted copy across a native launcher failure.
         value.load()?;
@@ -104,7 +105,7 @@ impl Access{
         let items=vec![("grant_type",&b"refresh_token"[..]),("client_id",client.as_bytes()),
             ("client_secret",app.as_slice()),("refresh_token",old.refresh_token.as_bytes())];
         let body=oauth_https::form(&items);
-        let (status,response)=oauth_https::post(authority,&token_path,&body)?;
+        let (status,response)=oauth_https::post_with_owned_proxy(authority,&token_path,&body,self.proxy.clone())?;
         let mut got:Reply=serde_json::from_slice(&response).map_err(|_|Error::Transport)?;
         if !(200..300).contains(&status){
             return Err(if matches!(got.error.as_str(),"invalid_grant"|"invalid_client"|"invalid_scope"|"unauthorized_client"){

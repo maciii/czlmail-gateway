@@ -40,6 +40,7 @@ pub struct Endpoint{
     pub(crate) host:String,pub(crate) port:u16,pub(crate) security:Security,
     pub(crate) username:String,pub(crate) password:Zeroizing<Vec<u8>>,
     pub(crate) private_addresses:bool,
+    pub(super) proxy:Option<std::sync::Arc<super::legacy_proxy::Proxy>>,
 }
 pub struct ImapProfile{pub(crate) imap:Endpoint,pub(crate) smtp:Option<Endpoint>}
 /// An explicit opt-in is mandatory. None of the candidate HTTP/CLI paths
@@ -67,7 +68,7 @@ fn security(s:&str)->Result<Security,ProviderError>{
         _=>Err(ProviderError::Unsupported),
     }
 }
-fn hostname(s:&str)->bool{
+pub(super) fn hostname(s:&str)->bool{
     !s.is_empty()&&s.len()<=253&&(s.parse::<IpAddr>().is_ok()||s.split('.').all(|label|{
         !label.is_empty()&&label.len()<=63&&!label.starts_with('-')&&!label.ends_with('-')&&
             label.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-')
@@ -81,7 +82,7 @@ fn endpoint(host:String,port:i64,tls:&str,user:String,password:Zeroizing<Vec<u8>
         return Err(ProviderError::Address);
     }
     let port=u16::try_from(port).ok().filter(|p|*p!=0).ok_or(ProviderError::Address)?;
-    Ok(Endpoint{host,port,security:security(tls)?,username:user,password,private_addresses})
+    Ok(Endpoint{host,port,security:security(tls)?,username:user,password,private_addresses,proxy:None})
 }
 fn open(ring:&LegacyKeyring,account:&str,col:&str,cipher:&str)->Result<Zeroizing<Vec<u8>>,ProviderError>{
     ring.open(Purpose::UpstreamSecret,&AssociatedData{table:"upstreams",row:account,column:col},cipher)
@@ -103,18 +104,21 @@ pub(crate) fn imap_profile(
         .optional().map_err(|_|ProviderError::Account)?;
     let Some((kind,proxy,ih,ip,it,iu,ic,sh,sp,st,su,sc))=row else{return Err(ProviderError::Account);};
     if kind!="imap"{return Err(ProviderError::Unsupported);}
-    check_proxy(db,&proxy)?;
+    let proxy=super::legacy_proxy::resolve(db,ring,&permit.account,&permit.actor,&proxy)?;
     let private_addresses:Option<String>=db.query_row("SELECT value FROM settings WHERE key='security.allow_private_networks'",
         [],|r|r.get(0)).optional().map_err(|_|ProviderError::Account)?;
     let allow_private=private_addresses.as_deref()==Some("true");
-    let smtp=if sh.is_empty(){None}else{
+    let mut smtp=if sh.is_empty(){None}else{
         let user=if su.is_empty(){iu.clone()}else{su};
         let auth=if sc.is_empty(){open(ring,&permit.account,"password_sealed",&ic)?}
             else{open(ring,&permit.account,"smtp_password_sealed",&sc)?};
         Some(endpoint(sh,sp,&st,user,auth,allow_private)?)
     };
     let auth=open(ring,&permit.account,"password_sealed",&ic)?;
-    Ok(ImapProfile{imap:endpoint(ih,ip,&it,iu,auth,allow_private)?,smtp})
+    let mut imap=endpoint(ih,ip,&it,iu,auth,allow_private)?;
+    imap.proxy=proxy.clone();
+    if let Some(target)=smtp.as_mut(){target.proxy=proxy;}
+    Ok(ImapProfile{imap,smtp})
 }
 
 pub(crate) fn safe_addr(ip:IpAddr,allow_private:bool)->bool{
@@ -134,7 +138,7 @@ pub(crate) fn safe_addr(ip:IpAddr,allow_private:bool)->bool{
 
 /// The legacy Microsoft provider speaks Outlook/Exchange IMAP + SMTP using
 /// OAuth. Never send an Outlook bearer to an arbitrary saved mail hostname.
-pub(super) fn microsoft_profile(db:&Connection,permit:&ProviderPermit)->Result<ImapProfile,ProviderError>{
+pub(super) fn microsoft_profile(db:&Connection,ring:&LegacyKeyring,permit:&ProviderPermit)->Result<ImapProfile,ProviderError>{
     let (proxy,email,ih,ip,it,iu,sh,sp,st,su):(String,String,String,i64,String,String,String,i64,String,String)=db.query_row(
         "SELECT a.proxy_mode,a.email,coalesce(a.imap_host,''),coalesce(a.imap_port,0),coalesce(a.imap_tls,''),
             coalesce(a.imap_username,''),coalesce(a.smtp_host,''),coalesce(a.smtp_port,0),coalesce(a.smtp_tls,''),coalesce(a.smtp_username,'')
@@ -143,7 +147,7 @@ pub(super) fn microsoft_profile(db:&Connection,permit:&ProviderPermit)->Result<I
         params![permit.account,permit.actor],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,
             r.get(5)?,r.get(6)?,r.get(7)?,r.get(8)?,r.get(9)?))).optional().map_err(|_|ProviderError::Account)?
         .ok_or(ProviderError::Account)?;
-    check_proxy(db,&proxy)?;
+    let proxy=super::legacy_proxy::resolve(db,ring,&permit.account,&permit.actor,&proxy)?;
     let iuser=if iu.is_empty(){email}else{iu};
     let suser=if su.is_empty(){iuser.clone()}else{su};
     let allowed_user=|s:&str|!s.is_empty()&&s.len()<=254&&!s.chars().any(char::is_control);
@@ -156,9 +160,9 @@ pub(super) fn microsoft_profile(db:&Connection,permit:&ProviderPermit)->Result<I
     if !matches!(smtp_host.as_str(),"smtp.office365.com"|"smtp-mail.outlook.com"){return Err(ProviderError::Unsupported);}
     Ok(ImapProfile{
         imap:Endpoint{host:"outlook.office365.com".into(),port:993,security:Security::ImplicitTls,
-            username:iuser,password:Zeroizing::new(Vec::new()),private_addresses:false},
+            username:iuser,password:Zeroizing::new(Vec::new()),private_addresses:false,proxy:proxy.clone()},
         smtp:Some(Endpoint{host:smtp_host,port:587,security:Security::StartTls,
-            username:suser,password:Zeroizing::new(Vec::new()),private_addresses:false}),
+            username:suser,password:Zeroizing::new(Vec::new()),private_addresses:false,proxy:proxy.clone()}),
     })
 }
 pub(super) fn owned_kind(db:&Connection,permit:&ProviderPermit)->Result<String,ProviderError>{
@@ -167,30 +171,18 @@ pub(super) fn owned_kind(db:&Connection,permit:&ProviderPermit)->Result<String,P
         params![permit.account,permit.actor],|r|r.get(0)).optional()
         .map_err(|_|ProviderError::Protocol)?.ok_or(ProviderError::Account)
 }
-fn check_proxy(db:&Connection,proxy:&str)->Result<(),ProviderError>{
-    if !matches!(proxy,"none"|"follow"){return Err(ProviderError::Unsupported);}
-    if proxy=="follow"{
-        let configured:Option<String>=db.query_row("SELECT value FROM settings WHERE key='proxy.default'",[],|r|r.get(0))
-            .optional().map_err(|_|ProviderError::Protocol)?;
-        if configured.as_deref().is_some_and(|v|!v.is_empty()&&v!="\"\""&&v!="null"){
-            return Err(ProviderError::Unsupported);
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn gmail_profile(db:&Connection,permit:&ProviderPermit)->Result<ImapProfile,ProviderError>{
+pub(super) fn gmail_profile(db:&Connection,ring:&LegacyKeyring,permit:&ProviderPermit)->Result<ImapProfile,ProviderError>{
     let (proxy,email,host,port,tls,user):(String,String,String,i64,String,String)=db.query_row(
         "SELECT a.proxy_mode,a.email,coalesce(a.imap_host,''),coalesce(a.imap_port,0),coalesce(a.imap_tls,''),
             coalesce(a.imap_username,'') FROM upstreams a JOIN users u ON u.id=a.user_id
             WHERE a.public_id=? AND u.public_id=? AND a.kind='gmail' AND a.paused=0 AND u.disabled=0",
         params![permit.account,permit.actor],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?)))
         .optional().map_err(|_|ProviderError::Protocol)?.ok_or(ProviderError::Account)?;
-    check_proxy(db,&proxy)?;
+    let proxy=super::legacy_proxy::resolve(db,ring,&permit.account,&permit.actor,&proxy)?;
     let account=if user.is_empty(){email}else{user};
     if account.is_empty()||account.len()>254||account.chars().any(char::is_control)
         ||!host.is_empty()&&!host.eq_ignore_ascii_case("imap.gmail.com")||!matches!(port,0|993)
         ||!tls.is_empty()&&tls!="tls"{return Err(ProviderError::Unsupported);}
     Ok(ImapProfile{imap:Endpoint{host:"imap.gmail.com".into(),port:993,security:Security::ImplicitTls,
-        username:account,password:Zeroizing::new(Vec::new()),private_addresses:false},smtp:None})
+        username:account,password:Zeroizing::new(Vec::new()),private_addresses:false,proxy:proxy.clone()},smtp:None})
 }

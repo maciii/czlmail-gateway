@@ -93,12 +93,18 @@ fn response<R:BufRead>(r:&mut R)->Result<(u16,Zeroizing<Vec<u8>>),Error>{
     }
     Ok((code,bytes))
 }
+use std::sync::Arc;
+use super::legacy_proxy::Proxy;
+
 pub(super) fn post(host:&'static str,path:&str,body:&[u8])->Result<(u16,Zeroizing<Vec<u8>>),Error>{
+    post_with_owned_proxy(host,path,body,None)
+}
+pub(super) fn post_with_owned_proxy(host:&'static str,path:&str,body:&[u8],proxy:Option<Arc<Proxy>>)->Result<(u16,Zeroizing<Vec<u8>>),Error>{
     if !matches!(host,"login.microsoftonline.com"|"oauth2.googleapis.com")
         ||!path.starts_with('/')||path.len()>512||!path.bytes().all(|c|c.is_ascii_alphanumeric()||b"/._-".contains(&c))
         ||body.len()>128*1024{return Err(Error::Address);}
     let ep=Endpoint{host:host.into(),port:443,security:Security::ImplicitTls,username:String::new(),
-        password:Zeroizing::new(Vec::new()),private_addresses:false};
+        password:Zeroizing::new(Vec::new()),private_addresses:false,proxy};
     let mut conn=Pipe::connect(&ep)?;
     let headers=format!("POST {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nAccept: application/json\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n",body.len());
     conn.write_all(headers.as_bytes()).and_then(|_|conn.write_all(body)).and_then(|_|conn.flush())
@@ -107,7 +113,7 @@ pub(super) fn post(host:&'static str,path:&str,body:&[u8])->Result<(u16,Zeroizin
 }
 
 pub(super) struct GmailReceipt{pub key:String,pub thread:String}
-pub(super) fn gmail_send(token:&str,raw:&[u8],thread:Option<&str>)->Result<GmailReceipt,Error>{
+pub(super) fn gmail_send(token:&str,raw:&[u8],thread:Option<&str>,proxy:Option<Arc<Proxy>>)->Result<GmailReceipt,Error>{
     use base64::{Engine,engine::general_purpose::URL_SAFE};
     if raw.len()>35_000_000||token.is_empty()||token.len()>16_384||!token.bytes().all(|b|(0x21..=0x7e).contains(&b)){
         return Err(Error::Protocol);
@@ -131,7 +137,7 @@ pub(super) fn gmail_send(token:&str,raw:&[u8],thread:Option<&str>)->Result<Gmail
     };
     let payload=encoded.as_ref().map_or(raw,|x|x.as_slice());
     let ep=Endpoint{host:"gmail.googleapis.com".into(),port:443,security:Security::ImplicitTls,
-        username:String::new(),password:Zeroizing::new(Vec::new()),private_addresses:false};
+        username:String::new(),password:Zeroizing::new(Vec::new()),private_addresses:false,proxy};
     let mut conn=Pipe::connect(&ep)?;
     let head=Zeroizing::new(format!(
         "POST {route} HTTP/1.1\r\nHost: gmail.googleapis.com\r\nConnection: close\r\nAccept: application/json\r\nContent-Type: {kind}\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n",
@@ -157,7 +163,7 @@ pub(crate) fn gmail_profile_email(token:&str)->Result<String,Error>{
         return Err(Error::Protocol);
     }
     let endpoint=Endpoint{host:"gmail.googleapis.com".into(),port:443,security:Security::ImplicitTls,
-        username:String::new(),password:Zeroizing::new(Vec::new()),private_addresses:false};
+        username:String::new(),password:Zeroizing::new(Vec::new()),private_addresses:false,proxy:None};
     let mut pipe=Pipe::connect(&endpoint)?;
     let head=Zeroizing::new(format!(
         "GET /gmail/v1/users/me/profile HTTP/1.1\r\nHost: gmail.googleapis.com\r\nConnection: close\r\nAccept: application/json\r\nAuthorization: Bearer {token}\r\n\r\n"));
@@ -182,10 +188,10 @@ pub(super) struct SendAs{
     #[serde(default)] pub is_primary:bool,
     #[serde(default)] pub verification_status:String,
 }
-pub(super) fn gmail_send_as(token:&str)->Result<Vec<SendAs>,Error>{
+pub(super) fn gmail_send_as(token:&str,proxy:Option<Arc<Proxy>>)->Result<Vec<SendAs>,Error>{
     if token.len()>16_384||token.is_empty()||!token.bytes().all(|b|(0x21..=0x7e).contains(&b)){return Err(Error::Protocol);}
     let endpoint=Endpoint{host:"gmail.googleapis.com".into(),port:443,security:Security::ImplicitTls,
-        username:String::new(),password:Zeroizing::new(Vec::new()),private_addresses:false};
+        username:String::new(),password:Zeroizing::new(Vec::new()),private_addresses:false,proxy};
     let mut pipe=Pipe::connect(&endpoint)?;
     let req=Zeroizing::new(format!("GET /gmail/v1/users/me/settings/sendAs HTTP/1.1\r\nHost: gmail.googleapis.com\r\nConnection: close\r\nAccept: application/json\r\nAuthorization: Bearer {token}\r\n\r\n"));
     pipe.write_all(req.as_bytes()).and_then(|_|pipe.flush()).map_err(|_|Error::Transport)?;
