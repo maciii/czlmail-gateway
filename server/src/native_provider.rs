@@ -238,6 +238,68 @@ impl NativeAccount{
 
     pub(super) fn gateway_files_sent(&self)->bool{self.gateway_files_sent}
     pub(super) fn is_gmail(&self)->bool{self.gmail}
+    pub(super) fn gmail_label_one(&mut self,folder:&str,epoch:u32,uid:u32)->Result<gmail_index::Seen,ProviderError>{
+        let s=self.read_session()?;
+        if s.examine(folder)?.uid_validity!=epoch{return Err(ProviderError::Protocol);}
+        s.gmail_label_one(uid)
+    }
+    pub(super) fn gmail_examine_upload(&mut self,folder:&str)->Result<SelectPoint,ProviderError>{
+        if !self.is_gmail(){return Err(ProviderError::Unsupported);}
+        self.read_session()?.examine(folder)
+    }
+    pub(super) fn gmail_resolve_upload(&mut self,folder:&str,before:SelectPoint,ack:AppendAck,mid:&str,
+        home:&gmail_index::GmailFolder,
+    )->Result<(u32,gmail_index::Seen,imap_wire::RemoteMessage),ProviderError>{
+        let session=self.read_session()?;
+        if session.examine(folder)?.uid_validity!=before.uid_validity{return Err(ProviderError::Uncertain);}
+        let uid=match ack{
+            AppendAck::IndexedUid{uid_validity,uid} if uid_validity==before.uid_validity&&uid>=before.uid_next=>uid,
+            AppendAck::IndexedUid{..}=>return Err(ProviderError::Uncertain),
+            AppendAck::NoUid=>session.gmail_find_appended(mid,before.uid_next)?,
+        };
+        let locator=session.gmail_label_one(uid)?;
+        if session.examine(&home.name)?.uid_validity!=home.epoch{return Err(ProviderError::Uncertain);}
+        let actual=if home.name==folder{uid}
+            else{session.gmail_search_key(&locator.key)?.ok_or(ProviderError::Uncertain)?};
+        let observed=session.gmail_label_one(actual)?;
+        let message=session.fetch_record(actual)?;
+        if observed.key!=locator.key||message.upstream_id!=observed.key{return Err(ProviderError::Uncertain);}
+        Ok((actual,observed,message))
+    }
+    pub(super) fn gmail_move_known(&mut self,source:&str,epoch:u32,uid:u32,stable:&str,destination:&str,
+        readback:&str,readback_epoch:u32)->Result<gmail_index::Located,ProviderError>{
+        if !self.is_gmail()||self.writes_blocked(){return Err(ProviderError::Uncertain);}
+        let s=self.read_session()?;
+        if s.select(source,false)?.uid_validity!=epoch{return Err(ProviderError::Unsupported);}
+        let moved=s.gmail_move_known(epoch,uid,stable,destination);
+        self.remember(moved)?;
+        let next=(||{
+            let session=self.read_session()?;
+            if session.examine(readback)?.uid_validity!=readback_epoch{return Err(ProviderError::Uncertain);}
+            let new_uid=session.gmail_search_key(stable)?.ok_or(ProviderError::Uncertain)?;
+            let seen=session.gmail_label_one(new_uid)?;
+            if seen.key!=stable{return Err(ProviderError::Uncertain);}
+            Ok(gmail_index::Located{uid:new_uid,seen})
+        })().map_err(|_|ProviderError::Uncertain);
+        self.remember(next)
+    }
+    pub(super) fn gmail_expunge_known(&mut self,folder:&str,epoch:u32,uid:u32,stable:&str)->Result<(),ProviderError>{
+        if self.writes_blocked()||!self.is_gmail(){return Err(ProviderError::Uncertain);}
+        let s=self.read_session()?;
+        if s.select(folder,false)?.uid_validity!=epoch||s.gmail_label_one(uid)?.key!=stable{
+            return Err(ProviderError::Rejected);
+        }
+        let result=s.remove_uid(epoch,uid);
+        self.remember(result)
+    }
+    pub(super) fn gmail_apply_labels(&mut self,folder:&str,epoch:u32,uid:u32,stable:&str,
+        add:&BTreeSet<String>,remove:&BTreeSet<String>)->Result<gmail_index::Seen,ProviderError>{
+        if !self.is_gmail()||self.writes_blocked(){return Err(ProviderError::Uncertain);}
+        let s=self.read_session()?;
+        if s.select(folder,false)?.uid_validity!=epoch{return Err(ProviderError::Protocol);}
+        let result=s.gmail_apply_labels(epoch,uid,stable,add,remove);
+        self.remember(result)
+    }
     pub(super) fn gmail_observation(&mut self,mailbox:&str)->Result<gmail_index::Snapshot,ProviderError>{
         if !self.is_gmail(){return Err(ProviderError::Unsupported);}
         let session=self.read_session()?;

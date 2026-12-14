@@ -59,6 +59,8 @@ impl<'a> DetachedRoutes<'a>{
         self.mounts.push(mailbox);
         Ok(())
     }
+    pub(crate) fn mailboxes<B:super::mailbox_set::OwnedMailboxPort>(&mut self,m:&'a super::DetachedMailboxMount<B>)
+        ->Result<(),RouteError>{self.add(m)}
     pub fn keywords<B:KeywordRecoveryBackend>(&mut self,m:&'a DetachedKeywordMount<B>)->Result<(),RouteError>{
         self.add(m)
     }

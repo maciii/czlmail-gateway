@@ -455,36 +455,118 @@ impl ImapSession{
     }
 
 
-    pub(super) fn gmail_labels(&mut self)->Result<BTreeMap<u32,super::gmail_index::Seen>,Error>{
+    fn parse_gmail_flags(row:&[u8])->Result<Option<(u32,super::gmail_index::Seen)>,Error>{
         use super::mime_shape::{fields,Value};
-        if self.selected.is_none()||!self.caps.contains("X-GM-EXT-1"){return Err(Error::Unsupported);}
-        let cmd=if self.caps.contains("CONDSTORE"){
-            "UID FETCH 1:* (UID FLAGS MODSEQ X-GM-MSGID X-GM-LABELS)"
-        }else{"UID FETCH 1:* (UID FLAGS X-GM-MSGID X-GM-LABELS)"};
-        let mut out=BTreeMap::new();
-        for response in self.wire.lines(cmd)?{
-            let Some(items)=fields(&response) else{continue;};
-            let uid=items.get("UID").and_then(Value::num::<u32>).filter(|u|*u>0).ok_or(Error::Protocol)?;
-            let msg=items.get("X-GM-MSGID").and_then(Value::num::<u64>).filter(|id|*id>0).ok_or(Error::Protocol)?;
-            let flags=items.get("FLAGS").and_then(Value::list).ok_or(Error::Protocol)?;
-            let mut words=flags_in(&flags.iter().map(Value::string).collect::<Vec<_>>().join(" "));
-            let raw=items.get("X-GM-LABELS").and_then(Value::list).ok_or(Error::Protocol)?;
-            if raw.len()>MAX_WORDS||words.len()>MAX_WORDS{return Err(Error::Protocol);}
-            let mut labels=BTreeSet::new();
-            for v in raw{
-                let label=v.string();
-                if label.is_empty(){return Err(Error::Protocol);}
-                if label.starts_with('\\'){labels.insert(super::gmail_index::canonical_label(label));}
-                else{labels.insert(from_utf7(label)?);}
-            }
-            if words.contains("$draft"){labels.insert("\\Draft".into());}
-            if labels.contains("\\Draft"){words.insert("$draft".into());}
-            let modseq=items.get("MODSEQ").and_then(Value::list).and_then(|l|l.first()).and_then(Value::num::<u64>).unwrap_or(0);
-            let data=super::gmail_index::Seen{key:format!("gm:{msg}"),labels,words,modseq};
-            if out.insert(uid,data).is_some()||out.len()>20_000{return Err(Error::Unsupported);}
+        let Some(items)=fields(row) else{return Ok(None);};
+        let uid=items.get("UID").and_then(Value::num::<u32>).filter(|u|*u>0).ok_or(Error::Protocol)?;
+        let msg=items.get("X-GM-MSGID").and_then(Value::num::<u64>).filter(|id|*id>0).ok_or(Error::Protocol)?;
+        let flags=items.get("FLAGS").and_then(Value::list).ok_or(Error::Protocol)?;
+        let mut words=flags_in(&flags.iter().map(Value::string).collect::<Vec<_>>().join(" "));
+        let raw=items.get("X-GM-LABELS").and_then(Value::list).ok_or(Error::Protocol)?;
+        if raw.len()>MAX_WORDS||words.len()>MAX_WORDS{return Err(Error::Protocol);}
+        let mut labels=BTreeSet::new();
+        for v in raw{
+            let label=v.string();
+            if label.is_empty(){return Err(Error::Protocol);}
+            if label.starts_with('\\'){labels.insert(super::gmail_index::canonical_label(label));}
+            else{labels.insert(from_utf7(label)?);}
         }
-        Ok(out)
+        if words.contains("$draft"){labels.insert("\\Draft".into());}
+        if labels.contains("\\Draft"){words.insert("$draft".into());}
+        let modseq=items.get("MODSEQ").and_then(Value::list).and_then(|l|l.first()).and_then(Value::num::<u64>).unwrap_or(0);
+        Ok(Some((uid,super::gmail_index::Seen{key:format!("gm:{msg}"),labels,words,modseq})))
     }
+    fn gmail_flags_for(&mut self,set:&str)->Result<BTreeMap<u32,super::gmail_index::Seen>,Error>{
+        if self.selected.is_none()||!self.caps.contains("X-GM-EXT-1"){return Err(Error::Unsupported);}
+        let fields=if self.caps.contains("CONDSTORE"){"UID FLAGS MODSEQ X-GM-MSGID X-GM-LABELS"}
+            else{"UID FLAGS X-GM-MSGID X-GM-LABELS"};
+        let mut found=BTreeMap::new();
+        for row in self.wire.lines(&format!("UID FETCH {set} ({fields})"))?{
+            if let Some((uid,d))=Self::parse_gmail_flags(&row)?{
+                if found.insert(uid,d).is_some()||found.len()>20_000{return Err(Error::Unsupported);}
+            }
+        }
+        Ok(found)
+    }
+    pub(super) fn gmail_labels(&mut self)->Result<BTreeMap<u32,super::gmail_index::Seen>,Error>{
+        self.gmail_flags_for("1:*")
+    }
+    pub(super) fn gmail_label_one(&mut self,uid:u32)->Result<super::gmail_index::Seen,Error>{
+        if uid==0{return Err(Error::Protocol);}
+        self.gmail_flags_for(&uid.to_string())?.remove(&uid).ok_or(Error::Rejected)
+    }
+    pub(super) fn gmail_search_key(&mut self,stable:&str)->Result<Option<u32>,Error>{
+        if !self.caps.contains("X-GM-EXT-1")||self.selected.is_none(){return Err(Error::Unsupported);}
+        let chosen=stable.strip_prefix("gm:").and_then(|s|s.parse::<u64>().ok()).filter(|n|*n!=0)
+            .ok_or(Error::Protocol)?;
+        let mut response=None;
+        for line in self.wire.lines(&format!("UID SEARCH X-GM-MSGID {chosen}"))?{
+            let text=std::str::from_utf8(&line).map_err(|_|Error::Protocol)?;
+            let mut parts=text.split_ascii_whitespace();
+            if parts.next()!=Some("*")||!parts.next().is_some_and(|w|w.eq_ignore_ascii_case("SEARCH")){continue;}
+            let hit=parts.next().map(|v|v.parse::<u32>().ok().filter(|n|*n!=0).ok_or(Error::Protocol)).transpose()?;
+            if parts.next().is_some()||response.replace(hit).is_some(){return Err(Error::Protocol);}
+        }
+        response.ok_or(Error::Protocol)
+    }
+    pub(super) fn gmail_find_appended(&mut self,header_id:&str,minimum_uid:u32)->Result<u32,Error>{
+        if self.selected.is_none()||!self.caps.contains("X-GM-EXT-1")||minimum_uid==0||header_id.is_empty()
+            ||header_id.len()>254||header_id.chars().any(|c|c.is_control()||c.is_whitespace()||matches!(c,'<'|'>')){
+            return Err(Error::Protocol);
+        }
+        let value=quoted(format!("<{header_id}>").as_bytes())?;
+        let plain=std::str::from_utf8(&value).map_err(|_|Error::Protocol)?;
+        let mut answer=None;
+        let mut found=false;
+        for row in self.wire.lines(&format!("UID SEARCH HEADER Message-ID {plain}"))?{
+            let text=std::str::from_utf8(&row).map_err(|_|Error::Protocol)?;
+            let mut parts=text.split_ascii_whitespace();
+            if parts.next()!=Some("*")||!parts.next().is_some_and(|p|p.eq_ignore_ascii_case("SEARCH")){continue;}
+            if found{return Err(Error::Protocol);}
+            found=true;
+            for token in parts{
+                let uid=token.parse::<u32>().ok().filter(|v|*v!=0).ok_or(Error::Protocol)?;
+                if uid<minimum_uid{continue;}
+                if answer.replace(uid).is_some(){return Err(Error::Uncertain);}
+            }
+        }
+        answer.ok_or(Error::Uncertain)
+    }
+    pub(super) fn gmail_move_known(&mut self,epoch:u32,uid:u32,stable:&str,dest:&str)->Result<(),Error>{
+        self.match_uid(epoch,uid)?;
+        if !self.caps.contains("MOVE")||!self.caps.contains("X-GM-EXT-1"){return Err(Error::Unsupported);}
+        if self.gmail_label_one(uid)?.key!=stable{return Err(Error::Rejected);}
+        // A tagged MOVE success is enough to begin read-only re-discovery by
+        // the stable Gmail key. Missing COPYUID is never permission to retry.
+        self.wire.mutation(&format!("UID MOVE {uid} {}",folder(dest)?)).map(|_|())
+    }
+    pub(super) fn gmail_apply_labels(&mut self,epoch:u32,uid:u32,stable_id:&str,add:&BTreeSet<String>,remove:&BTreeSet<String>)
+        ->Result<super::gmail_index::Seen,Error>{
+        self.match_uid(epoch,uid)?;
+        let old=self.gmail_label_one(uid)?;
+        if old.key!=stable_id{return Err(Error::Rejected);}
+        let mut commands=Vec::new();
+        for (kind,labels) in [("+X-GM-LABELS.SILENT",add),("-X-GM-LABELS.SILENT",remove)]{
+            if labels.is_empty(){continue;}
+            let values=labels.iter().map(|name|if matches!(name.as_str(),"\\Inbox"|"\\Sent"|"\\Draft"){
+                    Ok(name.clone())
+                }else if name.starts_with('\\'){Err(Error::Unsupported)}
+                else{folder(name)})
+                .collect::<Result<Vec<_>,_>>()?;
+            commands.push(format!("UID STORE {uid} {kind} ({})",values.join(" ")));
+        }
+        let mut affected=false;
+        for operation in commands{
+            if let Err(e)=self.wire.mutation(&operation){return Err(if affected{Error::Uncertain}else{e});}
+            affected=true;
+        }
+        match self.gmail_label_one(uid){
+            Ok(seen) if seen.key==stable_id&&add.is_subset(&seen.labels)&&remove.is_disjoint(&seen.labels)=>Ok(seen),
+            _ if affected=>Err(Error::Uncertain),
+            _=>Err(Error::Protocol),
+        }
+    }
+
     pub(crate) fn stable_uid_key(&mut self,uid:u32)->Result<String,Error>{
         use super::mime_shape::{fields,Value};
         if uid==0||self.selected.is_none(){return Err(Error::Protocol);}

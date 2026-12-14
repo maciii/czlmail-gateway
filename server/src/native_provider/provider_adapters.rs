@@ -250,12 +250,52 @@ fn keyword_error(e:ProviderError)->KeywordWorkerError{
 }
 fn clock()->DateTime<Utc>{std::time::SystemTime::now().into()}
 
+
+fn gmail_upload(owner:&mut Owner,mailbox:&str,raw:&[u8],words:&BTreeSet<String>,received:DateTime<Utc>)
+    ->Result<Appended,ImportError>{
+    use super::gmail_index;
+    let mail=append::facts(raw).map_err(|_|ImportError::Rejected)?;
+    let target=gmail_index::upload_folder(&owner.index,mailbox).map_err(import_error)?;
+    let before=owner.provider.gmail_examine_upload(&target.folder).map_err(import_error)?;
+    let time=received.format("%d-%b-%Y %H:%M:%S %z").to_string();
+    let attempt=owner.begin(Kind::Append).map_err(import_error)?;
+    let ack=match owner.provider.append(&target.folder,raw,words,&time){
+        Ok(ack)=>ack,Err(e)=>return Err(import_error(owner.failed(attempt,e,false))),
+    };
+    let mapped=owner.provider.gmail_resolve_upload(&target.folder,before,ack,&mail.message_id,&target.home);
+    let (uid,seen,saved)=match mapped{
+        Ok(value) if owner.provider.ready()=>value,
+        _=>{owner.provider.require_reconcile();return Ok(Appended::MissingIndex);}
+    };
+    match gmail_index::commit_upload(&mut owner.index,&target,uid,seen,saved,clock()){
+        Ok((id,states))=>{
+            let _=owner.events.committed(&states);
+            let _=owner.finish(attempt);
+            Ok(Appended::Indexed(id))
+        }
+        Err(_)=>{
+            owner.provider.require_reconcile();
+            Ok(Appended::MissingIndex)
+        }
+    }
+}
+fn import_batch(e:crate::protocol::batch_email::WriteError)->ImportError{
+    use crate::protocol::batch_email::WriteError::*;
+    match e{Missing=>ImportError::NotFound,Refused=>ImportError::Rejected,Offline{..}=>ImportError::Unavailable,
+        Uncertain=>ImportError::Uncertain,Storage=>ImportError::Storage}
+}
 impl AccountAppender for NativePorts{
     fn ready(&mut self)->Result<(),ImportError>{
         let owner=self.owner().map_err(import_error)?;
         owner.unblocked().map_err(import_error)
     }
-    fn multiple_mailboxes(&self)->bool{false}
+    fn multiple_mailboxes(&self)->bool{self.owner().is_ok_and(|owner|owner.provider.is_gmail())}
+    fn add_mailboxes_after_append(&mut self,email:&str,mailboxes:&[String])->Result<(),ImportError>{
+        let mut owner=self.owner().map_err(import_error)?;
+        if !owner.provider.is_gmail(){return Err(ImportError::Rejected);}
+        let delta=crate::protocol::batch_email::Delta{add:mailboxes.to_vec(),remove:Vec::new()};
+        gmail_mailbox_batch(&mut owner,&[email.into()],&delta).map_err(import_batch)
+    }
     fn draft_nonce(&mut self)->Option<[u8;16]>{
         use ring::rand::{SecureRandom,SystemRandom};
         let mut nonce=[0;16];
@@ -266,6 +306,7 @@ impl AccountAppender for NativePorts{
     fn append(&mut self,mailbox:&str,raw:&[u8],words:&BTreeSet<String>,received:DateTime<Utc>)
         ->Result<Appended,ImportError>{
         let mut owner=self.owner().map_err(import_error)?;
+        if owner.provider.is_gmail(){return gmail_upload(&mut owner,mailbox,raw,words,received);}
         let folder=folder(&owner.index,mailbox).map_err(import_error)?;
         // Validate what can be decoded before sending an APPEND command. On
         // acceptance fetch the real server bytes back under its UID epoch,
@@ -528,6 +569,162 @@ fn targets(owner:&Owner,ids:&[String])->Result<Vec<super::native_mutate_index::P
 fn batch_failure(owner:&mut Owner,attempt:Attempt,error:ProviderError,partial:bool)->crate::protocol::batch_email::WriteError{
     batch_error(owner.failed(attempt,error,partial))
 }
+
+fn gmail_label_batch(owner:&mut Owner,ids:&[String],delta:&crate::protocol::batch_email::Delta)
+    ->Result<(),crate::protocol::batch_email::WriteError>{
+    let work=ids.iter().map(|id|super::gmail_index::label_plan(&owner.index,id,delta)).collect::<Result<Vec<_>,_>>()
+        .map_err(batch_error)?;
+    let attempt=owner.begin(Kind::Move).map_err(batch_error)?;
+    let mut changed=false;
+    for command in &work{
+        let read=match owner.provider.gmail_apply_labels(&command.folder,command.epoch,command.uid,&command.key,
+            &command.add,&command.remove){
+            Ok(seen)=>seen,
+            Err(e)=>return Err(batch_failure(owner,attempt,e,changed)),
+        };
+        let indexed=match super::gmail_index::label_commit(&mut owner.index,command,&read,clock()){
+            Ok(states)=>states,
+            Err(_)=>return Err(batch_failure(owner,attempt,ProviderError::Uncertain,true)),
+        };
+        changed=true;
+        if !indexed.is_empty(){let _=owner.events.committed(&indexed);}
+    }
+    owner.finish(attempt).map_err(batch_error)
+}
+fn gmail_flag_batch(owner:&mut Owner,ids:&[String],delta:&crate::protocol::batch_email::Delta)
+    ->Result<(),crate::protocol::batch_email::WriteError>{
+    let label_delta=crate::protocol::batch_email::Delta{add:Vec::new(),remove:Vec::new()};
+    let work=ids.iter().map(|id|super::gmail_index::label_plan(&owner.index,id,&label_delta)).collect::<Result<Vec<_>,_>>()
+        .map_err(batch_error)?;
+    let add=delta.add.iter().cloned().collect::<BTreeSet<_>>();
+    let remove=delta.remove.iter().cloned().collect::<BTreeSet<_>>();
+    if add.is_empty()&&remove.is_empty(){return Ok(());}
+    let attempt=owner.begin(Kind::Keywords).map_err(batch_error)?;
+    let mut changed=false;
+    for command in &work{
+        match owner.provider.gmail_label_one(&command.folder,command.epoch,command.uid){
+            Ok(before) if before.key==command.key=>(),
+            Ok(_)=>return Err(batch_failure(owner,attempt,ProviderError::Rejected,changed)),
+            Err(e)=>return Err(batch_failure(owner,attempt,e,changed)),
+        }
+        for (mode,words) in [(StoreMode::Add,&add),(StoreMode::Remove,&remove)]{
+            if words.is_empty(){continue;}
+            if let Err(e)=owner.provider.delta_keywords(&command.folder,command.epoch,command.uid,mode,words){
+                return Err(batch_failure(owner,attempt,e,changed));
+            }
+            changed=true;
+        }
+        let read=match owner.provider.gmail_label_one(&command.folder,command.epoch,command.uid){
+            Ok(seen) if seen.key==command.key&&add.is_subset(&seen.words)&&remove.is_disjoint(&seen.words)=>seen,
+            _=>return Err(batch_failure(owner,attempt,ProviderError::Uncertain,changed)),
+        };
+        let indexed=match super::gmail_index::label_commit(&mut owner.index,command,&read,clock()){
+            Ok(states)=>states,
+            Err(_)=>return Err(batch_failure(owner,attempt,ProviderError::Uncertain,true)),
+        };
+        if !indexed.is_empty(){let _=owner.events.committed(&indexed);}
+    }
+    owner.finish(attempt).map_err(batch_error)
+}
+
+fn finish_gmail_native(
+    owner:&mut Owner,attempt:Attempt,metadata:&super::gmail_index::WriteMetadata,changed:bool,
+)->Result<(),crate::protocol::batch_email::WriteError>{
+    if !changed{return owner.finish(attempt).map_err(batch_error);}
+    let result=(||->Result<_,ProviderError>{
+        let Owner{provider,index,..}=owner;
+        let roster=super::gmail_roster::classify(&provider.list_folders()?)?;
+        let bound=super::gmail_roster::merge(index,&roster,clock())?;
+        let mut changed=bound.changes;
+        changed.extend(super::gmail_index::all_zones_with(index,provider,&roster,&bound.physical,clock(),metadata)?);
+        Ok(changed)
+    })();
+    match result{
+        Ok(states)=>{if !states.is_empty(){let _=owner.events.committed(&states);}owner.finish(attempt).map_err(batch_error)},
+        Err(_)=>Err(batch_failure(owner,attempt,ProviderError::Uncertain,true)),
+    }
+}
+fn gmail_mailbox_batch(owner:&mut Owner,ids:&[String],delta:&crate::protocol::batch_email::Delta)
+    ->Result<(),crate::protocol::batch_email::WriteError>{
+    use super::gmail_index::{self,Authority};
+    let mut work=Vec::new();
+    for id in ids{
+        let object=gmail_index::gmail_object(&owner.index,id).map_err(batch_error)?;
+        let plan=gmail_index::physical_plan(&owner.index,&object,delta).map_err(batch_error)?;
+        work.push((object,plan));
+    }
+    if work.iter().all(|(_,plan)|matches!(plan,Authority::ExistingLabels)){
+        return gmail_label_batch(owner,ids,delta);
+    }
+    let attempt=owner.begin(Kind::Move).map_err(batch_error)?;
+    let mut changed=false;
+    let mut notes=gmail_index::WriteMetadata::default();
+    for (p,plan) in work{
+        match plan{
+            Authority::ExistingLabels=>{
+                let write=match gmail_index::label_plan(&owner.index,&p.email,delta){
+                    Ok(p)=>p,Err(e)=>return Err(batch_failure(owner,attempt,e,changed)),
+                };
+                if write.add.is_empty()&&write.remove.is_empty(){continue;}
+                if let Err(e)=owner.provider.gmail_apply_labels(&p.box_info.name,p.box_info.epoch,p.uid,&p.key,&write.add,&write.remove){
+                    return Err(batch_failure(owner,attempt,e,changed));
+                }
+                changed=true;
+            }
+            Authority::ToZone(target,remember)=>{
+                if target.id==p.box_info.id{continue;}
+                let preserve=if remember&&p.box_info.role=="all"{
+                    match owner.provider.gmail_label_one(&p.box_info.name,p.box_info.epoch,p.uid){
+                        Ok(seen) if seen.key==p.key=>Some(seen.labels),
+                        Ok(_)=>return Err(batch_failure(owner,attempt,ProviderError::Rejected,changed)),
+                        Err(e)=>return Err(batch_failure(owner,attempt,e,changed)),
+                    }
+                }else if remember{Some(p.remembered.clone())}else{None};
+                let moved=owner.provider.gmail_move_known(&p.box_info.name,p.box_info.epoch,p.uid,&p.key,
+                    &target.name,&target.name,target.epoch);
+                if let Err(e)=moved{return Err(batch_failure(owner,attempt,e,changed));}
+                notes.trash_before.insert(p.email,preserve);
+                changed=true;
+            }
+            Authority::Restore{all,into,labels}=>{
+                let after=match owner.provider.gmail_move_known(&p.box_info.name,p.box_info.epoch,p.uid,&p.key,&into,&all.name,all.epoch){
+                    Ok(hit)=>hit,Err(e)=>return Err(batch_failure(owner,attempt,e,changed)),
+                };
+                changed=true;
+                let missing=labels.difference(&after.seen.labels).cloned().collect::<BTreeSet<_>>();
+                if !missing.is_empty(){
+                    if let Err(e)=owner.provider.gmail_apply_labels(&all.name,all.epoch,after.uid,&p.key,&missing,&BTreeSet::new()){
+                        return Err(batch_failure(owner,attempt,e,true));
+                    }
+                }
+            }
+        }
+    }
+    finish_gmail_native(owner,attempt,&notes,changed)
+}
+fn gmail_destroy_batch(owner:&mut Owner,ids:&[String])->Result<(),crate::protocol::batch_email::WriteError>{
+    use super::gmail_index;
+    let work=ids.iter().map(|id|gmail_index::gmail_object(&owner.index,id)).collect::<Result<Vec<_>,_>>()
+        .map_err(batch_error)?;
+    let trash=gmail_index::gmail_folder(&owner.index,"trash").map_err(batch_error)?;
+    let mark=owner.begin(Kind::Destroy).map_err(batch_error)?;
+    let mut changed=false;
+    for p in work{
+        let (target,uid)=if p.box_info.role=="all"{
+            let moved=match owner.provider.gmail_move_known(&p.box_info.name,p.box_info.epoch,p.uid,&p.key,
+                &trash.name,&trash.name,trash.epoch){
+                Ok(hit)=>hit,Err(e)=>return Err(batch_failure(owner,mark,e,changed)),
+            };
+            changed=true;
+            (&trash,moved.uid)
+        }else{(&p.box_info,p.uid)};
+        if let Err(error)=owner.provider.gmail_expunge_known(&target.name,target.epoch,uid,&p.key){
+            return Err(batch_failure(owner,mark,error,changed));
+        }
+        changed=true;
+    }
+    finish_gmail_native(owner,mark,&gmail_index::WriteMetadata::default(),changed)
+}
 impl crate::protocol::batch_index::AccountMutator for NativePorts{
     fn ready(&mut self)->Result<(),crate::protocol::batch_email::WriteError>{
         use crate::protocol::batch_email::WriteError as W;
@@ -538,15 +735,18 @@ impl crate::protocol::batch_index::AccountMutator for NativePorts{
         if !ready{return Err(W::Offline{state:"connecting",code:503});}
         Ok(())
     }
-    fn supports_labels(&self)->bool{false}
-    fn labels_acknowledged(&mut self,_:&[String],_:&crate::protocol::batch_email::Delta)
+    fn supports_labels(&self)->bool{self.owner().is_ok_and(|owner|owner.provider.is_gmail())}
+    fn labels_acknowledged(&mut self,ids:&[String],delta:&crate::protocol::batch_email::Delta)
         ->Result<(),crate::protocol::batch_email::WriteError>{
-        Err(crate::protocol::batch_email::WriteError::Refused)
+        let mut owner=self.owner().map_err(batch_error)?;
+        if !owner.provider.is_gmail(){return Err(crate::protocol::batch_email::WriteError::Refused);}
+        gmail_mailbox_batch(&mut owner,ids,delta)
     }
     fn move_acknowledged(&mut self,ids:&[String],target:&str)->Result<(),crate::protocol::batch_email::WriteError>{
         use crate::protocol::batch_email::WriteError as W;
         use super::native_mutate_index as old;
         let mut owner=self.owner().map_err(batch_error)?;
+        if owner.provider.is_gmail(){return Err(W::Refused);}
         let placements=targets(&owner,ids)?;
         let dest=old::mailbox(&owner.index,target).map_err(|_|W::Storage)?.filter(|p|p.epoch!=0).ok_or(W::Missing)?;
         let attempt=owner.begin(Kind::Move).map_err(batch_error)?;
@@ -568,6 +768,7 @@ impl crate::protocol::batch_index::AccountMutator for NativePorts{
     }
     fn destroy_acknowledged(&mut self,ids:&[String])->Result<(),crate::protocol::batch_email::WriteError>{
         let mut owner=self.owner().map_err(batch_error)?;
+        if owner.provider.is_gmail(){return gmail_destroy_batch(&mut owner,ids);}
         let placements=targets(&owner,ids)?;
         let attempt=owner.begin(Kind::Destroy).map_err(batch_error)?;
         let mut changed=false;
@@ -589,6 +790,7 @@ impl crate::protocol::batch_index::AccountMutator for NativePorts{
         use crate::mailindex::keyword_tx::{ObservationCommit,commit_acknowledged_keywords};
         use std::num::NonZeroU32;
         let mut owner=self.owner().map_err(batch_error)?;
+        if owner.provider.is_gmail(){return gmail_flag_batch(&mut owner,ids,delta);}
         let placements=targets(&owner,ids)?;
         let add: BTreeSet<String>=delta.add.iter().cloned().collect();
         let rem: BTreeSet<String>=delta.remove.iter().cloned().collect();
@@ -629,6 +831,78 @@ fn mailbox_error(e:ProviderError)->crate::protocol::mailbox_set::MailboxFailure{
         _=>M::Unavailable{state:"unreachable",code:50210},
     }
 }
+
+fn read_gmail_roster(owner:&mut Owner)->Result<Vec<super::gmail_roster::Folder>,ProviderError>{
+    let roster=super::gmail_roster::classify(&owner.provider.list_folders()?)?;
+    if super::gmail_roster::classify(&owner.provider.list_folders()?)?!=roster||!owner.provider.ready(){
+        return Err(ProviderError::Unsupported);
+    }
+    Ok(roster)
+}
+fn gmail_create_mailbox(owner:&mut Owner,parent:&str,leaf:&str)->Result<String,crate::protocol::mailbox_set::MailboxFailure>{
+    use super::gmail_roster as model;
+    let label=model::user_path(&owner.index,parent,leaf).map_err(mailbox_error)?;
+    let before=read_gmail_roster(owner).map_err(mailbox_error)?;
+    if before.iter().any(|f|f.name==label){return Err(mailbox_error(ProviderError::Rejected));}
+    let intent=owner.begin(Kind::Append).map_err(mailbox_error)?;
+    if let Err(e)=owner.provider.create_folder(&label){return Err(mailbox_error(owner.failed(intent,e,false)));}
+    let result=(||->Result<_,ProviderError>{
+        let actual=read_gmail_roster(owner)?;
+        if !actual.iter().any(|f|!f.physical&&f.role.is_empty()&&f.label==label){return Err(ProviderError::Uncertain);}
+        let result=model::merge(&mut owner.index,&actual,clock())?;
+        let id=owner.index.query_row("SELECT id FROM mailboxes WHERE virtual=1 AND hidden=0 AND label=?",
+            [label],|r|r.get::<_,String>(0)).map_err(|_|ProviderError::Protocol)?;
+        Ok((id,result.changes))
+    })();
+    match result{
+        Ok((id,state))=>{let _=owner.events.committed(&state);let _=owner.finish(intent);Ok(id)},
+        Err(_)=>Err(mailbox_error(owner.failed(intent,ProviderError::Uncertain,true))),
+    }
+}
+fn gmail_rename_mailbox(owner:&mut Owner,id:&str,parent:&str,leaf:&str)->Result<(),crate::protocol::mailbox_set::MailboxFailure>{
+    use super::gmail_roster as model;
+    let source=model::user_label(&owner.index,id).map_err(mailbox_error)?;
+    let target=model::user_path(&owner.index,parent,leaf).map_err(mailbox_error)?;
+    if source.label==target{return Ok(());}
+    let planned=model::label_rename_plan(&owner.index,&source,&target).map_err(mailbox_error)?;
+    let before=read_gmail_roster(owner).map_err(mailbox_error)?;
+    if planned.iter().any(|p|before.iter().any(|r|r.label==p.after)||!before.iter().any(|r|r.label==p.before)){
+        return Err(mailbox_error(ProviderError::Rejected));
+    }
+    let intent=owner.begin(Kind::Move).map_err(mailbox_error)?;
+    if let Err(e)=owner.provider.rename_folder(&source.label,&target){return Err(mailbox_error(owner.failed(intent,e,false)));}
+    let result=(||->Result<_,ProviderError>{
+        let actual=read_gmail_roster(owner)?;
+        if planned.iter().any(|p|actual.iter().any(|r|r.label==p.before)||!actual.iter().any(|r|r.label==p.after)){
+            return Err(ProviderError::Uncertain);
+        }
+        model::renamed_labels(&mut owner.index,id,parent,&planned,clock())
+    })();
+    match result{
+        Ok(state)=>{let _=owner.events.committed(&state);let _=owner.finish(intent);Ok(())},
+        Err(_)=>Err(mailbox_error(owner.failed(intent,ProviderError::Uncertain,true))),
+    }
+}
+fn gmail_delete_mailbox(owner:&mut Owner,id:&str)->Result<(),crate::protocol::mailbox_set::MailboxFailure>{
+    use super::gmail_roster as model;
+    let source=model::user_label(&owner.index,id).map_err(mailbox_error)?;
+    let before=read_gmail_roster(owner).map_err(mailbox_error)?;
+    let ancestor=source.label.clone()+"/";
+    if before.iter().any(|r|r.label.starts_with(&ancestor))||!before.iter().any(|r|r.label==source.label){
+        return Err(mailbox_error(ProviderError::Rejected));
+    }
+    let intent=owner.begin(Kind::Destroy).map_err(mailbox_error)?;
+    if let Err(e)=owner.provider.delete_folder(&source.label){return Err(mailbox_error(owner.failed(intent,e,false)));}
+    let result=(||->Result<_,ProviderError>{
+        let actual=read_gmail_roster(owner)?;
+        if actual.iter().any(|r|r.label==source.label){return Err(ProviderError::Uncertain);}
+        model::merge(&mut owner.index,&actual,clock()).map(|report|report.changes)
+    })();
+    match result{
+        Ok(state)=>{let _=owner.events.committed(&state);let _=owner.finish(intent);Ok(())},
+        Err(_)=>Err(mailbox_error(owner.failed(intent,ProviderError::Uncertain,true))),
+    }
+}
 impl crate::protocol::mailbox_index::MailboxProvider for NativePorts{
     fn ready(&mut self)->Result<(),crate::protocol::mailbox_set::MailboxFailure>{
         crate::protocol::batch_index::AccountMutator::ready(self).map_err(|e|match e{
@@ -641,6 +915,7 @@ impl crate::protocol::mailbox_index::MailboxProvider for NativePorts{
         use super::native_mailboxes as m;
         let mut owner=self.owner().map_err(mailbox_error)?;
         owner.unblocked().map_err(mailbox_error)?;
+        if owner.provider.is_gmail(){return gmail_create_mailbox(&mut owner,parent,name);}
         let before=owner.provider.list_folders().map_err(mailbox_error)?;
         let delim=before.iter().find(|p|p.name.eq_ignore_ascii_case("INBOX")).or_else(||before.first())
             .and_then(|f|f.delimiter);
@@ -663,6 +938,7 @@ impl crate::protocol::mailbox_index::MailboxProvider for NativePorts{
         use super::native_mailboxes as m;
         let mut owner=self.owner().map_err(mailbox_error)?;
         owner.unblocked().map_err(mailbox_error)?;
+        if owner.provider.is_gmail(){return gmail_rename_mailbox(&mut owner,id,parent,name);}
         let source=m::get(&owner.index,id).map_err(mailbox_error)?;
         let before=owner.provider.list_folders().map_err(mailbox_error)?;
         let delim=before.iter().find(|p|p.name.eq_ignore_ascii_case("INBOX")).or_else(||before.first())
@@ -704,6 +980,7 @@ impl crate::protocol::mailbox_index::MailboxProvider for NativePorts{
         use super::native_mailboxes as m;
         let mut owner=self.owner().map_err(mailbox_error)?;
         owner.unblocked().map_err(mailbox_error)?;
+        if owner.provider.is_gmail(){return gmail_delete_mailbox(&mut owner,id);}
         let row=m::get(&owner.index,id).map_err(mailbox_error)?;
         let links=m::deletable(&owner.index,&row).map_err(mailbox_error)?;
         if !remove_messages&&!links.is_empty(){return Err(mailbox_error(ProviderError::Rejected));}

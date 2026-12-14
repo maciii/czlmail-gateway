@@ -4,7 +4,7 @@
 //! physical inventory; unknown additions/removals wait for the full importer.
 use super::{NativeAccount,ProviderError as Error,SelectPoint,native_append::{States,state_frame}};
 use chrono::{DateTime,Utc};
-use rusqlite::{Connection,Transaction,TransactionBehavior,params};
+use rusqlite::{Connection,OptionalExtension,Transaction,TransactionBehavior,params};
 use std::collections::{BTreeMap,BTreeSet};
 
 type Change=(&'static str,String,&'static str);
@@ -337,6 +337,12 @@ pub(super) fn all_zones(
     dbx:&mut Connection,provider:&mut NativeAccount,roster:&[super::gmail_roster::Folder],
     physical:&[(String,super::gmail_roster::Folder)],now:DateTime<Utc>,
 )->Result<States,Error>{
+    all_zones_with(dbx,provider,roster,physical,now,&WriteMetadata::default())
+}
+pub(super) fn all_zones_with(
+    dbx:&mut Connection,provider:&mut NativeAccount,roster:&[super::gmail_roster::Folder],
+    physical:&[(String,super::gmail_roster::Folder)],now:DateTime<Utc>,metadata:&WriteMetadata,
+)->Result<States,Error>{
     use super::native_append::{Incoming,StoreMode,store_owned};
     let labels=graph(dbx)?;
     let revision=rev(dbx)?;
@@ -429,9 +435,20 @@ pub(super) fn all_zones(
         states.extend(verdict.states);
         carry.insert(key.clone(),(zone,Placed{id:verdict.id,key,uid,modseq:observed.modseq},false));
     }
+    let mut remembered=BTreeSet::new();
     for (_, (zone,p,rebound)) in carry{
         let owner=&zones[zone];
         let observed=&owner.point.labels[&p.uid];
+        if let Some(labels)=metadata.trash_before.get(&p.id){
+            if !matches!(owner.folder.role,"trash"|"junk")||labels.is_some()&&owner.folder.role!="trash"{
+                return Err(Error::Uncertain);
+            }
+            let saved=labels.as_ref().map(|set|serde_json::to_string(set)).transpose().map_err(db)?.unwrap_or_default();
+            if tx.execute("UPDATE emails SET trash_labels=? WHERE id=?",params![saved,p.id]).map_err(db)?!=1{
+                return Err(Error::Uncertain);
+            }
+            remembered.insert(p.id.clone());
+        }
         if rebound{
             if tx.execute("INSERT INTO memberships(mailbox_id,uid,email_id,mod_seq) VALUES(?,?,?,0)",
                 params![owner.id,p.uid,p.id]).map_err(db)?!=1{return Err(Error::Protocol);}
@@ -449,6 +466,7 @@ pub(super) fn all_zones(
             set_virtual(&tx,&p,&labels,observed,&mut change)?;
         }else{drop_virtual(&tx,&p,&mut change)?;}
     }
+    if remembered.len()!=metadata.trash_before.len(){return Err(Error::Uncertain);}
     let mut offset=BTreeMap::new();
     let mut records:Vec<Change>=Vec::new();
     for (kind,id,op) in change{
@@ -471,4 +489,204 @@ pub(super) fn all_zones(
         params![stamp,stamp]).map_err(db)?;
     tx.commit().map_err(db)?;
     Ok(states)
+}
+
+/// Exact All Mail ownership for a native label patch. A colliding or orphaned
+/// account row is not a remotely writable placement.
+pub(super) struct LabelWrite{
+    graph:Graph,source:Placed,
+    pub folder:String,pub epoch:u32,pub uid:u32,pub key:String,
+    pub add:BTreeSet<String>,pub remove:BTreeSet<String>,
+}
+pub(super) fn label_plan(index:&Connection,id:&str,delta:&crate::protocol::batch_email::Delta)
+    ->Result<LabelWrite,Error>{
+    let graph=graph(index)?;
+    let matching=index.query_row("SELECT m.uid,e.id,e.upstream_id,m.mod_seq FROM memberships m
+        JOIN emails e ON e.id=m.email_id WHERE m.mailbox_id=? AND e.id=? AND e.orphaned_from=''",
+        params![graph.all,id],|r|Ok(Placed{uid:r.get(0)?,id:r.get(1)?,key:r.get(2)?,modseq:r.get(3)?}))
+        .optional().map_err(db)?.ok_or(Error::Account)?;
+    let physical:i64=index.query_row("SELECT count(*) FROM memberships m JOIN mailboxes b ON b.id=m.mailbox_id
+        WHERE m.email_id=? AND b.virtual=0",[id],|r|r.get(0)).map_err(db)?;
+    if matching.uid==0||!matching.key.starts_with("gm:")||physical!=1{return Err(Error::Unsupported);}
+    let mut add=BTreeSet::new();
+    let mut remove=BTreeSet::new();
+    let lookup=|id:&str|graph.mapped.iter().find_map(|(label,known)|(known==id).then(||label.clone()));
+    for id in &delta.add{
+        if *id==graph.archives{remove.insert("\\Inbox".into());continue;}
+        add.insert(lookup(id).ok_or(Error::Unsupported)?);
+    }
+    for id in &delta.remove{
+        if *id==graph.archives{continue;}
+        remove.insert(lookup(id).ok_or(Error::Unsupported)?);
+    }
+    remove.retain(|label|!add.contains(label));
+    Ok(LabelWrite{folder:graph.name.clone(),epoch:graph.epoch,uid:matching.uid,key:matching.key.clone(),graph,
+        source:matching,add,remove})
+}
+pub(super) fn label_commit(index:&mut Connection,w:&LabelWrite,seen:&Seen,now:DateTime<Utc>)->Result<States,Error>{
+    let tx=index.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
+    if graph(&tx)?!=w.graph||seen.key!=w.key||!w.add.is_subset(&seen.labels)||!w.remove.is_disjoint(&seen.labels){
+        return Err(Error::Uncertain);
+    }
+    let found:Option<(String,String,u64)>=tx.query_row(
+        "SELECT m.email_id,e.upstream_id,m.mod_seq FROM memberships m JOIN emails e ON e.id=m.email_id
+         WHERE m.mailbox_id=? AND m.uid=? AND orphaned_from=''",
+        params![w.graph.all,w.uid],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(db)?;
+    if found.is_none_or(|(email,key,modseq)|email!=w.source.id||key!=w.key||(seen.modseq!=0&&seen.modseq<modseq)){
+        return Err(Error::Uncertain);
+    }
+    let (generation,seq)=rev(&tx)?;
+    let mut updated=Vec::new();
+    let words=seen.words.iter().map(String::as_str).collect();
+    if let Some((email,boxes))=crate::mailindex::keyword_tx::apply(&tx,&w.graph.all,w.uid,&words,seen.modseq).map_err(db)?{
+        updated.push(("Email",email,"updated"));
+        updated.extend(boxes.into_iter().map(|id|("Mailbox",id,"counts")));
+    }
+    set_virtual(&tx,&w.source,&w.graph,seen,&mut updated)?;
+    let mut distinct=BTreeSet::new();
+    updated.retain(|(kind,id,_)|distinct.insert((*kind,id.clone())));
+    let at=now.format("%Y-%m-%d %H:%M:%S%.f+00:00").to_string();
+    let states=if updated.is_empty(){States::new()}else{state_frame(&tx,generation,seq,updated,&at).map_err(db)?};
+    tx.commit().map_err(db)?;
+    Ok(states)
+}
+
+pub(super) struct Located{pub uid:u32,pub seen:Seen}
+#[derive(Clone)]
+pub(super) struct GmailFolder{pub id:String,pub name:String,pub epoch:u32,pub role:String}
+pub(super) struct GmailObject{
+    pub email:String,pub uid:u32,pub key:String,pub box_info:GmailFolder,pub remembered:BTreeSet<String>,
+}
+pub(super) fn gmail_folder(dbx:&Connection,role:&str)->Result<GmailFolder,Error>{
+    dbx.query_row("SELECT id,name,uid_validity,role FROM mailboxes
+        WHERE virtual=0 AND no_select=0 AND role=? AND uid_validity>0 ORDER BY id LIMIT 1",
+        [role],|r|Ok(GmailFolder{id:r.get(0)?,name:r.get(1)?,epoch:r.get(2)?,role:r.get(3)?}))
+        .optional().map_err(db)?.ok_or(Error::Unsupported)
+}
+pub(super) fn gmail_object(dbx:&Connection,id:&str)->Result<GmailObject,Error>{
+    let mut q=dbx.prepare("SELECT m.uid,coalesce(e.upstream_id,''),b.id,b.name,b.uid_validity,b.role,coalesce(e.trash_labels,'')
+        FROM memberships m JOIN emails e ON e.id=m.email_id JOIN mailboxes b ON b.id=m.mailbox_id
+        WHERE e.id=? AND e.orphaned_from='' AND b.virtual=0 AND b.role IN ('all','trash','junk') LIMIT 2").map_err(db)?;
+    let mut rows=q.query([id]).map_err(db)?;
+    let r=rows.next().map_err(db)?.ok_or(Error::Account)?;
+    let inbox: GmailFolder=GmailFolder{id:r.get(2).map_err(db)?,name:r.get(3).map_err(db)?,
+        epoch:r.get(4).map_err(db)?,role:r.get(5).map_err(db)?};
+    let key:String=r.get(1).map_err(db)?;
+    let uid:u32=r.get(0).map_err(db)?;
+    let remembered:String=r.get(6).map_err(db)?;
+    if rows.next().map_err(db)?.is_some()||uid==0||inbox.epoch==0||
+        key.strip_prefix("gm:").and_then(|s|s.parse::<u64>().ok()).is_none_or(|n|n==0){
+        return Err(Error::Unsupported);
+    }
+    let previous=if remembered.is_empty(){BTreeSet::new()}else{
+        serde_json::from_str::<Vec<String>>(&remembered).map_err(db)?.into_iter().map(|s|canonical_label(&s)).collect()
+    };
+    Ok(GmailObject{email:id.into(),uid,key,box_info:inbox,remembered:previous})
+}
+pub(super) enum Authority{ExistingLabels,ToZone(GmailFolder,bool),Restore{all:GmailFolder,into:String,labels:BTreeSet<String>}}
+pub(super) fn physical_plan(dbx:&Connection,p:&GmailObject,delta:&crate::protocol::batch_email::Delta)->Result<Authority,Error>{
+    let mut add=BTreeSet::new();
+    let mut rem=BTreeSet::new();
+    let mut archive=false;
+    let mut trash=false;
+    let mut spam=false;
+    let mut leave=false;
+    let row=|id:&str|dbx.query_row("SELECT role,virtual,coalesce(label,'') FROM mailboxes WHERE id=? AND hidden=0",[id],
+        |r|Ok((r.get::<_,String>(0)?,r.get::<_,bool>(1)?,r.get::<_,String>(2)?)))
+        .optional().map_err(db)?.ok_or(Error::Account);
+    for id in &delta.add{
+        let (role,is_virtual,label)=row(id)?;
+        match (role.as_str(),is_virtual,label.is_empty()){
+            ("trash",false,_)=>trash=true,
+            ("junk",false,_)=>spam=true,
+            ("archive",true,true)=>archive=true,
+            (_,true,false)=>{add.insert(canonical_label(&label));}
+            _=>return Err(Error::Unsupported),
+        }
+    }
+    for id in &delta.remove{
+        let (_,is_virtual,label)=row(id)?;
+        if *id==p.box_info.id{leave=true;}
+        else if is_virtual&&!label.is_empty(){rem.insert(canonical_label(&label));}
+    }
+    if trash&&p.box_info.role!="trash"{return Ok(Authority::ToZone(gmail_folder(dbx,"trash")?,true));}
+    if spam&&p.box_info.role!="junk"{return Ok(Authority::ToZone(gmail_folder(dbx,"junk")?,false));}
+    if p.box_info.role!="all"&&(leave||!add.is_empty()||archive){
+        let all=gmail_folder(dbx,"all")?;
+        let mut labels=if p.box_info.role=="trash"{p.remembered.clone()}else{BTreeSet::new()};
+        labels.extend(add);
+        if p.box_info.role=="junk"&&labels.is_empty()&&!archive{labels.insert("\\Inbox".into());}
+        if archive{rem.insert("\\Inbox".into());}
+        labels.retain(|name|!rem.contains(name));
+        let into=if let Some(key)=labels.first(){
+            dbx.query_row("SELECT name FROM mailboxes WHERE virtual=1 AND hidden=0 AND label=? LIMIT 1",
+                [key],|r|r.get::<_,String>(0)).optional().map_err(db)?.unwrap_or_else(||all.name.clone())
+        }else{all.name.clone()};
+        return Ok(Authority::Restore{all,into,labels});
+    }
+    if p.box_info.role!="all"{
+        // A no-op such as adding the same physical mailbox must not be
+        // interpreted as a label mutation against hidden All Mail.
+        if add.is_empty()&&rem.is_empty(){return Ok(Authority::ToZone(p.box_info.clone(),false));}
+        return Err(Error::Unsupported);
+    }
+    Ok(Authority::ExistingLabels)
+}
+#[derive(Default)]
+pub(super) struct WriteMetadata{
+    // Keep exact Go Trash metadata only for moves this Rust writer performed.
+    pub trash_before:BTreeMap<String,Option<BTreeSet<String>>>,
+}
+
+pub(super) struct GmailUpload{pub folder:String,pub home:GmailFolder,pub label:Option<String>}
+pub(super) fn upload_folder(dbx:&Connection,id:&str)->Result<GmailUpload,Error>{
+    let value=dbx.query_row("SELECT id,name,uid_validity,role,virtual,label,no_select
+        FROM mailboxes WHERE id=? AND hidden=0",[id],|r|Ok((
+            GmailFolder{id:r.get(0)?,name:r.get(1)?,epoch:r.get(2)?,role:r.get(3)?},
+            r.get::<_,bool>(4)?,r.get::<_,String>(5)?,r.get::<_,bool>(6)?,
+        ))).optional().map_err(db)?.ok_or(Error::Account)?;
+    let (folder,is_virtual,label,no_select)=value;
+    if no_select{return Err(Error::Rejected);}
+    if is_virtual{
+        let home=gmail_folder(dbx,"all")?;
+        return Ok(if label.is_empty(){
+            GmailUpload{folder:home.name.clone(),home,label:None}
+        }else{
+            GmailUpload{folder:folder.name,home,label:Some(canonical_label(&label))}
+        });
+    }
+    if !matches!(folder.role.as_str(),"trash"|"junk")||folder.epoch==0{return Err(Error::Unsupported);}
+    Ok(GmailUpload{folder:folder.name.clone(),home:folder,label:None})
+}
+pub(super) fn commit_upload(dbx:&mut Connection,upload:&GmailUpload,actual:u32,matched:Seen,
+    raw:super::imap_wire::RemoteMessage,now:DateTime<Utc>,
+)->Result<(String,States),Error>{
+    use super::native_append::{Incoming,StoreMode,store_owned};
+    if matched.key!=raw.upstream_id||!raw.upstream_thread.starts_with("gm:")
+        ||upload.label.as_ref().is_some_and(|k|!matched.labels.contains(k)){
+        return Err(Error::Uncertain);
+    }
+    let tx=dbx.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
+    let graph=graph(&tx)?;
+    if zone_epoch(&tx,&upload.home.id)?!=upload.home.epoch{return Err(Error::Uncertain);}
+    let already:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM emails WHERE upstream_id=?)",
+        [&matched.key],|r|r.get(0)).map_err(db)?;
+    if already{return Err(Error::Uncertain);}
+    let recorded=store_owned(&tx,&upload.home.id,upload.home.epoch,actual,&matched.words,&raw.raw,raw.received,now,
+        Incoming{upstream:raw.upstream_id,thread:raw.upstream_thread,modseq:matched.modseq,mode:StoreMode::GmailExisting,
+            body_structure:raw.layout,attachment:raw.attachment}).map_err(db)?;
+    let mut states=recorded.states;
+    if upload.home.role=="all"{
+        let mut changes=Vec::new();
+        let placed=Placed{id:recorded.id.clone(),uid:actual,key:matched.key.clone(),modseq:matched.modseq};
+        set_virtual(&tx,&placed,&graph,&matched,&mut changes)?;
+        changes.retain(|(kind,_,_)|*kind!="Email"); // creation already recorded
+        if !changes.is_empty(){
+            let (generation,seq)=rev(&tx)?;
+            let at=now.format("%Y-%m-%d %H:%M:%S%.f+00:00").to_string();
+            states.extend(state_frame(&tx,generation,seq,changes,&at).map_err(db)?);
+        }
+    }
+    tx.commit().map_err(db)?;
+    Ok((recorded.id,states))
 }

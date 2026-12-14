@@ -63,16 +63,15 @@ struct Entry{
     identity:DetachedIdentityMount<LegacyIdentityCommands<AliasIds>>,
     submit:Option<DetachedSubmissionMount<NativePorts>>,
     is_gmail:bool,
+
 }
 #[derive(Default)]
 pub struct NativeFleet{entries:Vec<Entry>}
 impl NativeFleet{
     pub fn install<'a>(&'a self,routes:&mut DetachedRoutes<'a>)->Result<(),FleetError>{
         for e in &self.entries{
-            if !e.is_gmail{
-                e.email.install(routes)?;
-                routes.identities(&e.identity)?;
-            }
+            e.email.install(routes)?;
+            if !e.is_gmail{routes.identities(&e.identity)?;}
             if let Some(send)=&e.submit{routes.submission(send)?;}
         }
         Ok(())
@@ -124,6 +123,7 @@ impl PreparedRuntime{
                 Some(DetachedSubmissionMount::new(user.clone(),account.into(),lease.clone(),
                     SubmissionWriter::new(account.into(),submission_db,email.ports.clone())))
             }else{None};
+
             let identity=DetachedIdentityMount::new(user,account.into(),lease.clone(),
                 LegacyIdentityCommands::owned(catalogue,AliasIds));
             Ok(Entry{account:account.into(),lease,activate,email,identity,submit,is_gmail})
