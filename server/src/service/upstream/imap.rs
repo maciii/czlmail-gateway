@@ -55,6 +55,14 @@ mod write;
 #[cfg(test)]
 mod dovecot_test;
 #[cfg(test)]
+mod gmail_test;
+#[cfg(test)]
+mod gmail_unit_test;
+#[cfg(test)]
+mod move_test;
+#[cfg(test)]
+mod objectid_test;
+#[cfg(test)]
 mod send_test;
 
 use std::error::Error as StdError;
