@@ -1,0 +1,127 @@
+//! Single offline legacy-client read application. No listener, provider, write
+//! endpoint, real authenticator or client/session state is installed here.
+use super::{Authenticator, ReadGateway, RunnerLease, Status};
+use crate::mailindex::Error;
+use http::{Method, Request, Response, StatusCode, header};
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::path::Path;
+
+pub(super) const GATEWAY_CAPABILITY: &str = "https://czl.net/jmap/gateway";
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct GatewayInfo {
+    pub version: String,
+    pub protocol_version: u16,
+    pub admin_url: String,
+}
+
+pub struct Application<A> {
+    gateway: ReadGateway<A>,
+}
+impl<A: Authenticator> Application<A> {
+    /// The URL and version come from app configuration, not client headers.
+    /// Opening reads the existing store only and starts no background work.
+    pub fn open(root: &Path, base: &str, version: &str, identity: A) -> Result<Self, Error> {
+        let mut gateway = ReadGateway::open(root, base, identity)?;
+        gateway.info = Some(GatewayInfo {
+            version: version.into(),
+            protocol_version: 1,
+            admin_url: format!("{}/admin/", gateway.base),
+        });
+        Ok(Self { gateway })
+    }
+    /// Install bounded caller-owned synthetic text; does not open a provider or cache path.
+    pub fn install_offline_plain_sections(&mut self, sections: super::PlainSections) {
+        self.gateway.plain = Some(sections);
+    }
+    pub fn admit_runner(&mut self, id: &str, status: Status) -> Result<RunnerLease, Error> {
+        self.gateway.admit_runner(id, status)
+    }
+
+    pub fn route(&self, req: Request<Vec<u8>>) -> Option<Response<Vec<u8>>> {
+        let info = self.gateway.info.as_ref()?;
+        if req.method() == Method::GET {
+            match req.uri().path() {
+                "/healthz" => {
+                    let healthy = self
+                        .gateway
+                        .db
+                        .query_row("SELECT 1", [], |row| row.get::<_, i32>(0))
+                        .is_ok();
+                    let (status, value) = if healthy {
+                        (
+                            StatusCode::OK,
+                            json!({"code":200,"data":{"status":"ok","version":info.version},"msg":"success"}),
+                        )
+                    } else {
+                        (
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            json!({"code":50300,"data":{},"msg":"database_unavailable"}),
+                        )
+                    };
+                    return Some(make_json(status, value, None, false));
+                }
+                "/.well-known/czlmail.json" => {
+                    return Some(make_json(
+                        StatusCode::OK,
+                        json!({
+                            "version":1,"gateway":{"name":"czlmail \u{7f51}\u{5173}","adminUrl":info.admin_url,
+                                "protocolVersion":info.protocol_version,"version":info.version}
+                        }),
+                        Some("public, max-age=300"),
+                        true,
+                    ));
+                }
+                "/.well-known/jmap" => {
+                    let url = format!("{}/jmap/session", self.gateway.base);
+                    let escaped = url
+                        .replace('&', "&amp;")
+                        .replace('<', "&lt;")
+                        .replace('>', "&gt;")
+                        .replace('"', "&#34;")
+                        .replace('\'', "&#39;");
+                    let mut res =
+                        Response::new(format!("<a href=\"{escaped}\">Found</a>.\n\n").into_bytes());
+                    *res.status_mut() = StatusCode::FOUND;
+                    res.headers_mut()
+                        .insert(header::LOCATION, url.parse().ok()?);
+                    res.headers_mut().insert(
+                        header::CONTENT_TYPE,
+                        header::HeaderValue::from_static("text/html; charset=utf-8"),
+                    );
+                    return Some(res);
+                }
+                _ => {}
+            }
+        }
+        let (parts, value) = self.gateway.route(req)?.into_parts();
+        let mut bytes = serde_json::to_vec(&value).expect("JSON value");
+        bytes.push(b'\n');
+        Some(Response::from_parts(parts, bytes))
+    }
+}
+fn make_json(
+    status: StatusCode,
+    value: Value,
+    cache: Option<&'static str>,
+    newline: bool,
+) -> Response<Vec<u8>> {
+    let mut bytes = serde_json::to_vec(&value).expect("JSON value");
+    if newline {
+        bytes.push(b'\n')
+    }
+    let mut out = Response::new(bytes);
+    *out.status_mut() = status;
+    out.headers_mut().insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("application/json; charset=utf-8"),
+    );
+    if let Some(cache) = cache {
+        out.headers_mut().insert(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static(cache),
+        );
+    }
+    out
+}

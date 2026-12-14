@@ -1,0 +1,233 @@
+use super::{CORE, MAIL, MAX_BODY, MAX_CALLS, problem, references, success};
+use crate::mailindex::{Error, Object};
+use http::{Response, StatusCode};
+use serde_json::{Map, Value, json};
+
+fn bad(kind: &str, code: u32, msg: &str, detail: &str) -> Response<Value> {
+    problem(
+        StatusCode::BAD_REQUEST,
+        &format!("urn:ietf:params:jmap:error:{kind}"),
+        code,
+        msg,
+        detail,
+    )
+}
+fn malformed(detail: &str) -> Response<Value> {
+    bad("notRequest", 40021, "not_request", detail)
+}
+fn limit(which: &str) -> Response<Value> {
+    let mut res = bad(
+        "limit",
+        40023,
+        "limit_exceeded",
+        "The request exceeds a server limit.",
+    );
+    res.body_mut()["limit"] = json!(which);
+    res
+}
+
+fn parse_call(raw: Value) -> Result<(String, Map<String, Value>, String), &'static str> {
+    let bad = "an invocation is [name, arguments, callId]";
+    let Value::Array(parts) = raw else {
+        return Err(bad);
+    };
+    let [method, args, id]: [Value; 3] = parts.try_into().map_err(|_| bad)?;
+    let text = |s: Value| match s {
+        Value::Null => Some(String::new()),
+        Value::String(s) => Some(s),
+        _ => None,
+    };
+    let name = text(method).ok_or("the method name must be a string")?;
+    let Value::Object(args) = args else {
+        return Err("the arguments must be an object");
+    };
+    Ok((name, args, text(id).ok_or("the call id must be a string")?))
+}
+
+pub(super) fn dispatch<'a>(
+    body: &[u8],
+    gateway_info_enabled: bool,
+    plain: Option<&super::PlainSections>,
+    mut observe: impl FnMut(&str, &str),
+    load: impl FnOnce() -> Result<(super::session::View, super::catalog::Scope<'a>), ()>,
+) -> Response<Value> {
+    if body.len() > MAX_BODY {
+        return limit("maxSizeRequest");
+    }
+    let Ok(mut req) = serde_json::from_slice::<Value>(body) else {
+        return bad(
+            "notJSON",
+            40020,
+            "not_json",
+            "The request body is not valid JSON.",
+        );
+    };
+    let mismatch = "The request does not match the Request object.";
+    let missing = "using and methodCalls are required.";
+    if req.is_null() {
+        return malformed(missing);
+    }
+    let Some(req) = req.as_object_mut() else {
+        return malformed(mismatch);
+    };
+    let using = req.remove("using").unwrap_or_default();
+    let calls = req.remove("methodCalls").unwrap_or_default();
+    let mut created = req.remove("createdIds").unwrap_or_default();
+    let normalize = |v: &mut Value| {
+        if v.is_null() {
+            *v = json!("")
+        }
+        v.is_string()
+    };
+    if let Value::Object(ids) = &mut created {
+        if !ids.values_mut().all(normalize) {
+            return malformed(mismatch);
+        }
+    } else if !created.is_null() {
+        return malformed(mismatch);
+    }
+    if (!using.is_array() && !using.is_null()) || (!calls.is_array() && !calls.is_null()) {
+        return malformed(mismatch);
+    }
+    let Value::Array(mut using) = using else {
+        return malformed(missing);
+    };
+    if !using.iter_mut().all(normalize) {
+        return malformed(mismatch);
+    }
+    let Value::Array(calls) = calls else {
+        return malformed(missing);
+    };
+    if calls.len() > MAX_CALLS {
+        return limit("maxCallsInRequest");
+    }
+    let mut parsed = Vec::new();
+    for (i, raw) in calls.into_iter().enumerate() {
+        match parse_call(raw) {
+            Ok(call) => parsed.push(call),
+            Err(msg) => return malformed(&format!("methodCalls[{i}]: {msg}")),
+        }
+    }
+    for cap in &using {
+        if cap != CORE
+            && cap != MAIL
+            && !(gateway_info_enabled && cap == super::application::GATEWAY_CAPABILITY)
+        {
+            return bad(
+                "unknownCapability",
+                40022,
+                "unknown_capability",
+                &format!(
+                    "Unsupported capability: {}",
+                    cap.as_str().unwrap_or_default()
+                ),
+            );
+        }
+    }
+    // Match Go: parse the envelope and check capabilities before loading the session.
+    let Ok((view, mut scope)) = load() else {
+        return super::catalog::internal();
+    };
+    let state = &view.state;
+    let mut done = Vec::new();
+    for (method, args, id) in parsed {
+        let result = (|| {
+            let implementation = Implementation::find(&method, &using)?;
+            let args = references::resolve(args, &done)?;
+            observe(&method, &id);
+            invoke(implementation, args, &created, &mut scope, plain)
+        })();
+        let response = match result {
+            Ok(payload) => json!([method, payload, id]),
+            Err(err) => json!(["error", err, id]),
+        };
+        done.push(response);
+    }
+    let mut out = json!({"methodResponses":done,"sessionState":state});
+    if created.as_object().is_some_and(|m| !m.is_empty()) {
+        out["createdIds"] = created;
+    }
+    success(out)
+}
+
+enum Implementation {
+    Echo,
+    MailboxGet,
+    MailboxQuery,
+    QueryChanges,
+    EmailQuery,
+    EmailGet,
+    ThreadGet,
+    Changes(Object),
+}
+impl Implementation {
+    fn find(method: &str, using: &[Value]) -> Result<Self, Value> {
+        let core = using.iter().any(|v| v == CORE);
+        let mail = using.iter().any(|v| v == MAIL);
+        Ok(match method {
+            "Core/echo" if core => Self::Echo,
+            "Mailbox/get" if mail => Self::MailboxGet,
+            "Mailbox/query" if mail => Self::MailboxQuery,
+            "Mailbox/queryChanges" if mail => Self::QueryChanges,
+            "Email/get" if mail => Self::EmailGet,
+            "Email/query" if mail => Self::EmailQuery,
+            "Email/queryChanges" if mail => Self::QueryChanges,
+            "Thread/get" if mail => Self::ThreadGet,
+            "Mailbox/changes" if mail => Self::Changes(Object::Mailbox),
+            "Email/changes" if mail => Self::Changes(Object::Email),
+            "Thread/changes" if mail => Self::Changes(Object::Thread),
+            _ => return Err(json!({"type":"unknownMethod"})),
+        })
+    }
+}
+fn invoke(
+    implementation: Implementation,
+    args: Value,
+    created: &Value,
+    scope: &mut super::catalog::Scope<'_>,
+    plain: Option<&super::PlainSections>,
+) -> Result<Value, Value> {
+    let object = match implementation {
+        Implementation::Echo => return Ok(args),
+        Implementation::MailboxGet => return super::mailbox::get(scope, args, created),
+        Implementation::MailboxQuery => return super::mailbox_query::query(scope, args),
+        Implementation::QueryChanges => return super::mailbox_query::changes(scope, args),
+        Implementation::EmailGet => return super::metadata::get(scope, args, created, plain),
+        Implementation::EmailQuery => return super::email_query::query(scope, args, created),
+        Implementation::ThreadGet => return super::thread::get(scope, args),
+        Implementation::Changes(object) => object,
+    };
+    let invalid = |field: &str, target: &str| {
+        let kind = match &args[field] {
+            Value::Array(_) => "array",
+            Value::Object(_) => "object",
+            Value::Number(_) => "number",
+            Value::Bool(_) => "bool",
+            Value::String(_) => "string",
+            Value::Null => "null",
+        };
+        let val = if kind == "number" && target == "int" {
+            format!("number {}", args[field])
+        } else {
+            kind.to_owned()
+        };
+        json!({"type":"invalidArguments","description":format!("json: cannot unmarshal {val} into Go struct field changesArgs.{field} of type {target}")})
+    };
+    for field in ["accountId", "maxChanges", "sinceState"] {
+        if field == "maxChanges" {
+            if !args[field].is_null() && !args[field].is_i64() {
+                return Err(invalid(field, "int"));
+            }
+        } else if !args[field].is_null() && !args[field].is_string() {
+            return Err(invalid(field, "string"));
+        }
+    }
+    let max = args["maxChanges"].as_i64();
+    if max.is_some_and(|n| n <= 0) {
+        return Err(Error::InvalidLimit.method_error());
+    }
+    let index = scope.lookup(&args["accountId"])?;
+    index
+        .changes(object, args["sinceState"].as_str().unwrap_or(""), max)
+        .map_err(|e| e.method_error())
+}

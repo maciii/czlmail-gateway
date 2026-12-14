@@ -1,0 +1,23 @@
+[package]
+name = "czlmail-gateway"
+version = "0.1.0"
+publish = false
+edition = "2024"
+rust-version = "1.100"
+
+[features]
+offline-protocol = ["dep:http","dep:serde","dep:sha2","dep:chrono","dep:argon2","dep:headers"]
+
+[dependencies]
+headers = { version = "=0.4.1", optional = true }
+argon2 = { version = "=0.5.3", default-features = false, features = ["alloc","password-hash"], optional = true }
+chrono = { version = "=0.4.42", default-features = false, features = ["std"], optional = true }
+http = { version = "1", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+sha2 = { version = "0.11", optional = true }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = "1"
+thiserror = "2"
+
+[lints.rust]
+unsafe_code = "forbid"
