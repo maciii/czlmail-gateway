@@ -44,10 +44,10 @@ pub(super) const GO_TIMEOUTS: Timeouts = Timeouts {
 };
 
 /// Serves `router` on `listener` until `shutdown` is cancelled. Then it stops
-/// accepting, runs `on_shutdown` (which must end streams that never go idle), lets
-/// in-flight requests finish and closes idle connections; connections still busy
-/// after [`SHUTDOWN_GRACE`] are dropped and the result is
-/// [`Error::ShutdownTimeout`].
+/// accepting, runs `on_shutdown` (which must end streams that never go idle and may
+/// wait for detached request work), lets in-flight requests finish and closes idle
+/// connections; whatever is still busy after [`SHUTDOWN_GRACE`] is dropped and the
+/// result is [`Error::ShutdownTimeout`].
 pub(super) async fn serve<F>(
     listener: TcpListener,
     router: Router,
@@ -87,9 +87,13 @@ where
     drop(listener);
     tracing::info!("shutting down");
     closing.cancel();
-    on_shutdown.await;
     conns.close();
-    match tokio::time::timeout(SHUTDOWN_GRACE, conns.wait()).await {
+    // `on_shutdown` also waits for requests whose client hung up, so it shares the grace.
+    let drain = async {
+        on_shutdown.await;
+        conns.wait().await;
+    };
+    match tokio::time::timeout(SHUTDOWN_GRACE, drain).await {
         Ok(()) => Ok(()),
         Err(_) => Err(Error::ShutdownTimeout),
     }

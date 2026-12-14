@@ -352,3 +352,78 @@ fn remote_addr_unmaps_ipv4() {
     ));
     assert_eq!(remote_addr(&ext).to_string(), "[2001:db8::1]:80");
 }
+
+/// A handler behind [`run_to_completion`] finishes after its client hung up, sees the
+/// request's trace id, and the shutdown wait on the tracker covers it.
+#[tokio::test]
+async fn run_to_completion_survives_hang_up() {
+    let tasks = TaskTracker::new();
+    let (entered_tx, entered_rx) = tokio::sync::oneshot::channel::<()>();
+    let entered_tx = Arc::new(Mutex::new(Some(entered_tx)));
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let seen = Arc::new(Mutex::new(None::<String>));
+    let (g, s) = (Arc::clone(&gate), Arc::clone(&seen));
+    let app = common(
+        Router::new()
+            .route(
+                "/w",
+                post(move |req: Request| async move {
+                    if let Some(tx) = entered_tx.lock().unwrap().take() {
+                        let _ = tx.send(());
+                    }
+                    g.notified().await;
+                    *s.lock().unwrap() = Some(trace_id(req.extensions()).to_owned());
+                    "ok"
+                }),
+            )
+            .layer(from_fn_with_state(tasks.clone(), run_to_completion)),
+        ip(),
+    );
+    let client = tokio::spawn(app.oneshot(Request::post("/w").body(Body::empty()).unwrap()));
+    entered_rx.await.unwrap();
+    client.abort();
+    let _ = client.await;
+
+    tasks.close();
+    let wait = tokio::spawn(async move { tasks.wait().await });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(!wait.is_finished(), "tracker does not cover the handler");
+    gate.notify_one();
+    tokio::time::timeout(std::time::Duration::from_secs(5), wait)
+        .await
+        .expect("handler finishes")
+        .unwrap();
+    let id = seen
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("handler stopped at hang-up");
+    assert_eq!(id.len(), 16, "trace id carried into the task");
+}
+
+#[tokio::test]
+async fn run_to_completion_panic_answers_500() {
+    let app = common(
+        Router::new()
+            .route(
+                "/boom",
+                get(|| async {
+                    if true {
+                        panic!("boom");
+                    }
+                    ""
+                }),
+            )
+            .layer(from_fn_with_state(TaskTracker::new(), run_to_completion)),
+        ip(),
+    );
+    let resp = app
+        .oneshot(Request::get("/boom").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 500);
+    assert_eq!(
+        body_string(resp).await,
+        r#"{"code":50000,"data":{},"msg":"internal_error"}"#
+    );
+}

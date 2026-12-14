@@ -6,12 +6,14 @@ use tokio::io::AsyncReadExt;
 use super::body::build_body;
 use super::cache::cache_key;
 use super::message::{
-    MAX_RAW_PARSE, decode_transfer, load_messages, message_gone, transfer_reader,
+    MAX_RAW_PARSE, decode_transfer, decode_transfer_owned, load_messages, message_gone,
+    transfer_reader,
 };
 use super::mime_raw::parse_raw_message;
 use super::{Account, Error, Service, unreachable_error};
 use crate::pkg::imapc::BodyPart;
 use crate::pkg::jmapserver::{Blob, BlobBody, BlobError, BlobSource, BoxFuture, UpstreamError};
+use crate::service::cpu_bound;
 use crate::service::upstream::ErrorKind;
 
 /// Blob ids of stored mail: `m<emailId>` is the whole message,
@@ -119,13 +121,11 @@ impl Service {
                 return Err(BlobError::NotFound);
             };
             encoding = pt.node.encoding.clone();
-            if let Some(raw) = &m.raw {
-                let data = raw
-                    .sections
-                    .get(section)
-                    .map(Vec::as_slice)
-                    .unwrap_or_default();
-                let (dec, _) = decode_transfer(data, &encoding);
+            if let Some(mut raw) = m.raw.take() {
+                let data = raw.sections.remove(section).unwrap_or_default();
+                let (dec, _) = decode_transfer_owned(data, encoding)
+                    .await
+                    .map_err(|e| BlobError::Other(Box::new(e)))?;
                 return Ok(memory_blob(dec));
             }
         }
@@ -197,17 +197,23 @@ impl Service {
         if raw.len() as u64 > MAX_RAW_PARSE {
             return Err(BlobError::NotFound);
         }
-        let rm = parse_raw_message(&raw);
-        let bl = build_body(Some(rm.root.clone()));
-        let Some(pt) = bl.by_id(section) else {
+        let section = section.to_owned();
+        let dec = cpu_bound(raw.len(), move || {
+            let rm = parse_raw_message(&raw);
+            let bl = build_body(Some(rm.root.clone()));
+            let pt = bl.by_id(&section)?;
+            let data = rm
+                .sections
+                .get(&section)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            Some(decode_transfer(data, &pt.node.encoding).0)
+        })
+        .await
+        .map_err(|e| BlobError::Other(Box::new(e)))?;
+        let Some(dec) = dec else {
             return Err(BlobError::NotFound);
         };
-        let data = rm
-            .sections
-            .get(section)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        let (dec, _) = decode_transfer(data, &pt.node.encoding);
         Ok(memory_blob(dec))
     }
 }

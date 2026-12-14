@@ -9,7 +9,7 @@ use super::body::{BODY_PART_DEFAULTS, BODY_PART_PROPERTIES, BodyLists};
 use super::common::{GetArgs, check_ids, de_null, keyword_set, nullable, resolve_id};
 use super::headers::{EmailAddress, HeaderProp, header_fields, headers_json, parse_header_prop};
 use super::message::{
-    Message, decode_charset, decode_transfer, load_messages, message_gone, truncate_utf8,
+    Message, decode_charset, decode_transfer_owned, load_messages, message_gone, truncate_utf8,
 };
 use super::{Account, Error, Service};
 use crate::pkg::jmapserver::{Call, MAX_OBJECTS_IN_GET, MethodError};
@@ -392,7 +392,9 @@ impl Getter<'_> {
                 continue;
             }
             let data = self.s.read_section(self.a, m, &pt.part_id, 0).await?;
-            let (dec, p1) = decode_transfer(&data, &pt.node.encoding);
+            let (dec, p1) = decode_transfer_owned(data, pt.node.encoding.clone())
+                .await
+                .map_err(|e| Error::Other(Box::new(e)))?;
             let cs = match pt.charset() {
                 Value::String(s) => s,
                 _ => String::new(),

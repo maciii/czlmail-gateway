@@ -215,7 +215,11 @@ fn parse_base_url(raw: &str) -> Result<String, Error> {
     if u.query().is_some_and(|q| !q.is_empty()) || u.fragment().is_some_and(|f| !f.is_empty()) {
         return Err(Error::BaseUrlQuery);
     }
-    Ok(raw.trim_end_matches('/').to_owned())
+    // As Go's url.String() writes it back: the scheme lower-cased, the rest as written.
+    let rest = raw.get(u.scheme().len()..).unwrap_or_default();
+    Ok(format!("{}{rest}", u.scheme())
+        .trim_end_matches('/')
+        .to_owned())
 }
 
 fn is_local_host(host: &str) -> bool {
@@ -353,6 +357,19 @@ mod tests {
                 "{base}"
             );
         }
+    }
+
+    #[test]
+    fn base_url_scheme_normalised() {
+        let key = good_key();
+        let cfg = load(&[
+            (ENV_MASTER_KEY, &key),
+            (ENV_BASE_URL, "HTTPS://GW.Example.com/"),
+        ])
+        .unwrap();
+        // Go's url.String() lower-cases the scheme and keeps the host as written.
+        assert_eq!(cfg.base_url, "https://GW.Example.com");
+        assert!(cfg.secure_cookies());
     }
 
     #[test]

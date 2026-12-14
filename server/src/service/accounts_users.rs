@@ -67,9 +67,21 @@ impl Accounts {
         public_id: &str,
         p: &UserPatch,
     ) -> Result<User, Error> {
-        // Hashed before the write transaction, so argon2id does not hold the write lock.
+        // Hashed before the write transaction, so argon2id does not hold the write lock,
+        // and only for an actor allowed to set it: the 19 MiB hash is not for anyone
+        // signed in to trigger. The transaction checks again.
         let password_hash = match &p.password {
-            Some(pw) => Some(hash_password(pw).await?),
+            Some(pw) => {
+                let target = user_by_public_id(&self.db, public_id).await?;
+                can_manage(actor, &target)?;
+                if actor.id == target.id {
+                    // Never stored: the transaction refuses an own password change,
+                    // after the checks that come first.
+                    Some(String::new())
+                } else {
+                    Some(hash_password(pw).await?)
+                }
+            }
             None => None,
         };
         let mut tx = database::begin_immediate(&self.db).await?;

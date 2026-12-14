@@ -64,6 +64,8 @@ mod move_test;
 mod objectid_test;
 #[cfg(test)]
 mod send_test;
+#[cfg(test)]
+mod watch_test;
 
 use std::error::Error as StdError;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -87,7 +89,7 @@ pub use gmail::{Gmail, factory as gmail_factory, new_gmail};
 pub use gmail_api::identity_id;
 pub use gmail_search::gmail_raw_query;
 pub use probe::probe;
-pub use send::{SmtpClient, dial_smtp};
+pub use send::{SmtpClient, SmtpTimeouts, dial_smtp};
 
 use pool::{Bucket, Pool};
 use schedule::Schedule;
@@ -138,6 +140,8 @@ pub struct Options {
     /// Caps connections besides the watcher (default 2).
     pub work_conns: usize,
     pub now: Option<NowFn>,
+    /// SMTP send timeouts; tests shorten them.
+    pub smtp_timeouts: SmtpTimeouts,
 }
 
 /// What the engine uses, learned on the first connection.

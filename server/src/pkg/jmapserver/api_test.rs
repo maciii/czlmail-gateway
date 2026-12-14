@@ -312,3 +312,56 @@ async fn test_created_ids_and_implicit_responses() {
     let v: Value = serde_json::from_slice(&r.body).unwrap();
     assert_eq!(v["createdIds"], json!({"k0": "m0", "k1": "m9"}));
 }
+
+/// A client hanging up must not stop a method halfway: the method runs to the
+/// end, keeps its concurrency slot until then, and close() waits for it.
+#[tokio::test]
+async fn test_method_runs_on_after_client_hangs_up() {
+    let e = new_env(Duration::ZERO);
+    let (entered_tx, mut entered) = mpsc::channel::<()>(1);
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (g, d) = (Arc::clone(&gate), Arc::clone(&done));
+    e.srv.register("Test/write", TEST_CAP, move |_call: Call| {
+        let (entered, g, d) = (entered_tx.clone(), Arc::clone(&g), Arc::clone(&d));
+        async move {
+            entered.send(()).await.unwrap();
+            g.notified().await;
+            d.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(json!({}))
+        }
+    });
+    const WRITE: &str = r#"{"using":["urn:ietf:params:jmap:core","urn:test"],"methodCalls":[["Test/write",{},"0"]]}"#;
+    let req = http::Request::post("/jmap/api")
+        .header(http::header::AUTHORIZATION, basic("alice", "pwalice"))
+        .body(axum::body::Body::from(WRITE))
+        .unwrap();
+    let client = tokio::spawn(tower::ServiceExt::oneshot(e.router.clone(), req));
+    entered.recv().await.unwrap();
+    // The client goes away: hyper drops the handler future.
+    client.abort();
+    let _ = client.await;
+
+    // The orphaned request still holds its slot.
+    for _ in 1..MAX_CONCURRENT_REQUESTS {
+        std::mem::forget(e.srv.reqs.acquire("usr_alice").unwrap());
+    }
+    assert!(
+        e.srv.reqs.acquire("usr_alice").is_none(),
+        "slot released before the method finished"
+    );
+
+    let srv = Arc::clone(&e.srv);
+    let closing = tokio::spawn(async move { srv.close().await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!closing.is_finished(), "close did not wait for the request");
+    gate.notify_one();
+    tokio::time::timeout(Duration::from_secs(5), closing)
+        .await
+        .expect("close waits")
+        .unwrap();
+    assert!(
+        done.load(std::sync::atomic::Ordering::SeqCst),
+        "method stopped when the client hung up"
+    );
+}

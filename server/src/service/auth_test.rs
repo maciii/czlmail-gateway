@@ -557,3 +557,46 @@ async fn registration_closed_by_default() {
         "user changed a setting: {err:?}"
     );
 }
+
+/// A password in a user update is only hashed for an actor allowed to set it.
+#[tokio::test]
+async fn update_user_password_hashed_after_permission_check() {
+    let e = new_env().await;
+    let (owner, _) = e.owner().await;
+    let plain = e
+        .acc
+        .create_user(
+            &owner,
+            &new_user("u@example.com", "U", "user password", ROLE_USER),
+        )
+        .await
+        .unwrap();
+    let other = e
+        .acc
+        .create_user(
+            &owner,
+            &new_user("v@example.com", "V", "user password", ROLE_USER),
+        )
+        .await
+        .unwrap();
+    let patch = UserPatch {
+        password: Some("new password 123".to_owned()),
+        ..UserPatch::default()
+    };
+    let count = |actor: User, target: String, p: UserPatch| {
+        let acc = &e.acc;
+        super::password::HASHES.scope(std::cell::Cell::new(0), async move {
+            let res = acc.update_user(&actor, &target, &p).await;
+            (res, super::password::HASHES.with(std::cell::Cell::get))
+        })
+    };
+    let (res, n) = count(plain.clone(), other.public_id.clone(), patch.clone()).await;
+    assert!(matches!(res, Err(Error::Forbidden)), "{res:?}");
+    assert_eq!(n, 0, "password hashed for a refused actor");
+    let (res, n) = count(owner.clone(), owner.public_id.clone(), patch.clone()).await;
+    assert!(matches!(res, Err(Error::SelfModify)), "{res:?}");
+    assert_eq!(n, 0, "own password hashed though refused");
+    let (res, n) = count(owner, other.public_id.clone(), patch).await;
+    assert!(res.is_ok(), "{res:?}");
+    assert_eq!(n, 1);
+}

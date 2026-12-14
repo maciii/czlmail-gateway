@@ -52,6 +52,7 @@ use axum::Router;
 use axum::routing::{get, post};
 use serde::Serialize;
 use serde_json::value::RawValue;
+use tokio_util::task::TaskTracker;
 
 pub use blob_http::{Blob, BlobBody, BlobError, BlobSource, SeekableRead};
 pub use blob_store::{UPLOAD_PREFIX, UPLOAD_TTL, UploadMeta, UploadStore};
@@ -84,6 +85,10 @@ pub const CORE_CAPABILITY: &str = "urn:ietf:params:jmap:core";
 
 /// How long changes are collected before one StateChange is sent.
 pub const DEFAULT_PUSH_DEBOUNCE: Duration = Duration::from_millis(500);
+
+/// How long [`Server::close`] waits for API requests still running, as long as the
+/// gateway's graceful shutdown lets in-flight requests run.
+const CLOSE_GRACE: Duration = Duration::from_secs(15);
 
 /// An error from an injected component (account source, store, blob source).
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -181,6 +186,8 @@ pub struct Server {
     reqs: UserLimiter,
     upl: UserLimiter,
     push: OnceLock<Arc<Pusher>>,
+    /// API requests run here, so a client hanging up does not stop them halfway.
+    requests: TaskTracker,
 }
 
 impl Server {
@@ -215,6 +222,7 @@ impl Server {
             reqs: UserLimiter::new(MAX_CONCURRENT_REQUESTS),
             upl: UserLimiter::new(MAX_CONCURRENT_UPLOAD),
             push: OnceLock::new(),
+            requests: TaskTracker::new(),
         });
         s.register("Core/echo", CORE_CAPABILITY, method::echo);
         Ok(s)
@@ -266,13 +274,24 @@ impl Server {
         self.bus.count(user_id)
     }
 
-    /// Ends all EventSource connections and push deliveries; call it before
-    /// shutting the HTTP server down, which otherwise waits for streams that
-    /// never go idle.
+    /// Ends all EventSource connections and push deliveries, then waits up to 15 s
+    /// for API requests still running (also those whose client hung up); call it
+    /// before shutting the HTTP server down, which otherwise waits for streams
+    /// that never go idle.
     pub async fn close(&self) {
         self.bus.close_all();
         if let Some(p) = self.push.get() {
             p.close().await;
+        }
+        self.requests.close();
+        if tokio::time::timeout(CLOSE_GRACE, self.requests.wait())
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                running = self.requests.len(),
+                "jmap requests still running at close"
+            );
         }
     }
 

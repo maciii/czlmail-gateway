@@ -9,6 +9,7 @@ use serde::ser::SerializeTuple;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
+use tracing::Instrument;
 
 use super::method::{Call, CallError, MethodError};
 use super::problem::{
@@ -65,8 +66,24 @@ pub(crate) struct Caller {
     pub(crate) credential_id: String,
 }
 
-/// Serves POST /jmap/api.
+/// Serves POST /jmap/api. The request runs as its own task and this waits for
+/// it: hyper drops the handler when the client hangs up, and an Email/set cut
+/// between the upstream write and the index write would leave them apart. A
+/// client going away only loses the response, as in Go.
 pub(crate) async fn api(State(s): State<Arc<Server>>, req: Request) -> Response {
+    let task = s
+        .requests
+        .spawn(serve_api(Arc::clone(&s), req).instrument(tracing::Span::current()));
+    match task.await {
+        Ok(resp) => resp,
+        // Re-raised so the router's panic layer answers and logs as for any handler.
+        Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+        // Cancelled only when the runtime shuts down; nobody reads the answer.
+        Err(_) => Response::new(Body::empty()),
+    }
+}
+
+async fn serve_api(s: Arc<Server>, req: Request) -> Response {
     let (parts, body) = req.into_parts();
     let who = match s.authenticate_credential(&parts).await {
         Ok(who) => who,

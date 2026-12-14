@@ -24,6 +24,7 @@ use bytes::Bytes;
 use http::{HeaderValue, Method};
 use http_body::{Frame, SizeHint};
 use rust_web_utils::resputil;
+use tokio_util::task::TaskTracker;
 use tower_http::catch_panic::CatchPanicLayer;
 use tracing::Instrument;
 
@@ -113,6 +114,28 @@ pub async fn logging(State(client_ip): State<ClientIpFn>, req: Request, next: Ne
         ip,
     };
     resp.map(|inner| Body::new(LoggedBody { inner, _line: line }))
+}
+
+/// Runs the rest of the chain as a task on `tasks` and waits for it. hyper drops the
+/// handler when the client hangs up; an admin write cut there would leave its
+/// follow-up undone (an upstream row deleted but its runner still syncing, a batch of
+/// metrics taken out of memory and never written). As in Go, the handler runs to the
+/// end and only the response is lost. Wait on `tasks` at shutdown.
+///
+/// Not for streaming routes: their work is the response body.
+pub async fn run_to_completion(
+    State(tasks): State<TaskTracker>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let task = tasks.spawn(next.run(req).instrument(tracing::Span::current()));
+    match task.await {
+        Ok(resp) => resp,
+        // Re-raised so [`recover`] answers and logs it as for any handler.
+        Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+        // Cancelled only when the runtime shuts down; nobody reads the answer.
+        Err(_) => Response::new(Body::empty()),
+    }
 }
 
 /// Turns a panic into a 500 response and logs it. The panic hook installed by

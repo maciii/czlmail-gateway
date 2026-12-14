@@ -1,4 +1,5 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -6,7 +7,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
 
 /// Decides the answer to each command ("MAIL", "RCPT", "DATA" for the end of
-/// the message data, "AUTH", "EHLO", "CONNECT" for the greeting) with its
+/// the message data, "AUTH", "EHLO", "QUIT", "CONNECT" for the greeting) with its
 /// argument: a full reply line such as "550 5.1.1 unknown user", or "" for the
 /// normal answer.
 pub type ReplyFn = Arc<dyn Fn(String, String) -> BoxFuture<'static, String> + Send + Sync>;
@@ -24,6 +25,7 @@ struct State {
     reply: Option<ReplyFn>,
     messages: Vec<FakeMessage>,
     conns: usize,
+    data_delay: Duration,
 }
 
 /// A scripted SMTP server on loopback for error paths Mailpit cannot produce
@@ -93,6 +95,11 @@ impl Fake {
     /// Sets a reply script that may wait (e.g. change a mailbox meanwhile).
     pub fn set_reply_async(&self, f: ReplyFn) {
         lock(&self.state).reply = Some(f);
+    }
+
+    /// Makes the server read message data slowly: it waits this long after each line.
+    pub fn set_data_delay(&self, d: Duration) {
+        lock(&self.state).data_delay = d;
     }
 
     /// The accepted messages.
@@ -193,8 +200,12 @@ async fn serve(c: TcpStream, state: Arc<Mutex<State>>) {
             }
             "DATA" => {
                 send!("354 go ahead");
+                let delay = lock(&state).data_delay;
                 let mut buf = Vec::new();
                 loop {
+                    if !delay.is_zero() {
+                        tokio::time::sleep(delay).await;
+                    }
                     let mut l = Vec::new();
                     match r.read_until(b'\n', &mut l).await {
                         Ok(0) | Err(_) => return,
@@ -222,7 +233,7 @@ async fn serve(c: TcpStream, state: Arc<Mutex<State>>) {
             }
             "NOOP" => send!("250 2.0.0 OK"),
             "QUIT" => {
-                send!("221 2.0.0 bye");
+                send!(reply(&state, "QUIT", "", "221 2.0.0 bye").await);
                 return;
             }
             _ => send!("502 5.5.2 unknown command"),
