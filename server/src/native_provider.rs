@@ -311,7 +311,19 @@ impl NativeAccount{
         }
         Ok(gmail_index::Snapshot{point,labels})
     }
-    pub(super) fn send_gmail(&mut self,raw:&[u8],thread:Option<&str>)->Result<(),ProviderError>{
+    pub(super) fn gmail_sent_lookup(&mut self,home:&gmail_index::GmailFolder,stable:&str)
+        ->Result<Option<(u32,gmail_index::Seen,imap_wire::RemoteMessage)>,ProviderError>{
+        let s=self.read_session()?;
+        if s.examine(&home.name)?.uid_validity!=home.epoch{return Err(ProviderError::Protocol);}
+        let Some(uid)=s.gmail_search_key(stable)?else{return Ok(None);};
+        let seen=s.gmail_label_one(uid)?;
+        let raw=s.fetch_record(uid)?;
+        if seen.key!=stable||raw.upstream_id!=stable||!seen.labels.contains("\\Sent")||seen.words.contains("$draft"){
+            return Err(ProviderError::Unsupported);
+        }
+        Ok(Some((uid,seen,raw)))
+    }
+    pub(super) fn send_gmail(&mut self,raw:&[u8],thread:Option<&str>)->Result<oauth_https::GmailReceipt,ProviderError>{
         if !self.gmail||self.writes_blocked(){return Err(ProviderError::Uncertain);}
         let access=self.oauth.as_ref().ok_or(ProviderError::Authentication)?;
         let token=access.token(std::time::SystemTime::now().into(),false,false)?;

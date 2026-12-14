@@ -296,3 +296,61 @@ pub(super) fn store_owned(
     }else{States::new()};
     Ok(Appended{id:eid,states})
 }
+
+/// The Go ReplaceContent contract for a provider-confirmed sent draft: keep
+/// its JMAP id, thread and creation time, replace old MIME/addresses/refs and
+/// associate the exact new physical UID. Caller separately proves the old
+/// and new provider identities; this function proves the current local ones.
+pub(super) fn replace_known(
+    tx:&rusqlite::Transaction<'_>,old_id:&str,old_key:&str,old_box:&str,old_uid:u32,old_epoch:u32,
+    mail_box:&str,new_uid:u32,new_epoch:u32,keywords:&BTreeSet<String>,incoming:super::imap_wire::RemoteMessage,
+    modseq:u64,now:DateTime<Utc>,
+)->Result<(String,States),StoreError>{
+    if new_uid==0||new_epoch==0||old_uid==0||old_epoch==0||incoming.raw.len()>50_000_000{return Err(StoreError);}
+    let ready:(i64,i64)=tx.query_row("SELECT generation,seq FROM index_meta WHERE id=1 AND ready=1",
+        [],|r|Ok((r.get(0)?,r.get(1)?))).map_err(db)?;
+    let (before,thread):(u32,String)=tx.query_row("SELECT b.uid_validity,e.thread_id FROM memberships m
+        JOIN mailboxes b ON b.id=m.mailbox_id JOIN emails e ON e.id=m.email_id
+        WHERE m.email_id=? AND m.mailbox_id=? AND m.uid=? AND b.virtual=0
+        AND e.upstream_id=? AND e.orphaned_from=''",
+        params![old_id,old_box,old_uid,old_key],|r|Ok((r.get(0)?,r.get(1)?))).map_err(db)?;
+    let dest:u32=tx.query_row("SELECT uid_validity FROM mailboxes WHERE id=? AND virtual=0 AND hidden=1 AND role='all'",
+        [mail_box],|r|r.get(0)).map_err(db)?;
+    let physical:i64=tx.query_row("SELECT count(*) FROM memberships m JOIN mailboxes b ON m.mailbox_id=b.id
+        WHERE m.email_id=? AND b.virtual=0",[old_id],|r|r.get(0)).map_err(db)?;
+    let occupied:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM memberships WHERE mailbox_id=? AND uid=? AND email_id<>?)
+        OR EXISTS(SELECT 1 FROM emails WHERE upstream_id=? AND id<>?)",
+        params![mail_box,new_uid,old_id,incoming.upstream_id,old_id],|r|r.get(0)).map_err(db)?;
+    if before!=old_epoch||dest!=new_epoch||physical!=1||occupied{return Err(StoreError);}
+    let linked={
+        let mut q=tx.prepare("SELECT DISTINCT mailbox_id FROM memberships WHERE email_id=? ORDER BY mailbox_id").map_err(db)?;
+        q.query_map([old_id],|r|r.get::<_,String>(0)).map_err(db)?
+            .collect::<rusqlite::Result<BTreeSet<_>>>().map_err(db)?
+    };
+    let message=facts(&incoming.raw)?;
+    let dates=|v:DateTime<Utc>|v.format("%Y-%m-%d %H:%M:%S%.f+00:00").to_string();
+    let at=dates(now);
+    let flag=serde_json::to_string(&keywords.iter().map(|s|(s,true)).collect::<BTreeMap<_,_>>()).map_err(|_|StoreError)?;
+    tx.execute("DELETE FROM memberships WHERE email_id=?",[old_id]).map_err(db)?;
+    tx.execute("DELETE FROM email_refs WHERE email_id=?",[old_id]).map_err(db)?;
+    if tx.execute("UPDATE emails SET upstream_id=?,upstream_thread_id=?,message_id=?,in_reply_to=?,refs=?,subject=?,from_addr=?,
+        sender=?,reply_to=?,to_addr=?,cc=?,bcc=?,sent_at=?,received_at=?,size=?,preview=?,has_attachment=?,keywords=?,seen=?,
+        flagged=?,draft=?,answered=?,body_structure=?,orphaned_from='',trash_labels='' WHERE id=? AND upstream_id=?",
+        params![incoming.upstream_id,incoming.upstream_thread,message.message_id,json!(message.in_reply_to).to_string(),
+            json!(message.refs).to_string(),message.subject,json!(message.from_addr).to_string(),json!(message.sender_addr).to_string(),
+            json!(message.reply_to).to_string(),json!(message.to).to_string(),json!(message.cc).to_string(),
+            json!(message.bcc).to_string(),message.sent.map(dates),dates(incoming.received),incoming.raw.len() as i64,
+            message.preview,incoming.attachment.unwrap_or(message.attachment),flag,keywords.contains("$seen"),
+            keywords.contains("$flagged"),keywords.contains("$draft"),keywords.contains("$answered"),incoming.layout,old_id,old_key])
+        .map_err(db)?!=1{return Err(StoreError);}
+    tx.execute("INSERT INTO memberships(mailbox_id,uid,email_id,mod_seq) VALUES(?,?,?,?)",
+        params![mail_box,new_uid,old_id,modseq]).map_err(db)?;
+    for reference in message.refs.iter().chain(&message.in_reply_to).collect::<BTreeSet<_>>(){
+        tx.execute("INSERT OR IGNORE INTO email_refs(message_id,email_id) VALUES(?,?)",params![reference,old_id]).map_err(db)?;
+    }
+    let mut changes=linked.into_iter().map(|id|("Mailbox",id,"counts")).collect::<Vec<_>>();
+    changes.push(("Email",old_id.into(),"updated"));
+    changes.push(("Thread",thread.clone(),"updated"));
+    if !changes.iter().any(|(_,id,_)|id==mail_box){changes.push(("Mailbox",mail_box.into(),"counts"));}
+    Ok((thread,state_frame(tx,ready.0,ready.1,changes,&at)?))
+}

@@ -690,3 +690,28 @@ pub(super) fn commit_upload(dbx:&mut Connection,upload:&GmailUpload,actual:u32,m
     tx.commit().map_err(db)?;
     Ok((recorded.id,states))
 }
+
+pub(super) fn sent_draft(
+    dbx:&mut Connection,from:&GmailObject,home:&GmailFolder,uid:u32,seen:Seen,
+    raw:super::imap_wire::RemoteMessage,now:DateTime<Utc>,
+)->Result<(String,States,String),Error>{
+    if seen.key!=raw.upstream_id||!seen.labels.contains("\\Sent")||seen.words.contains("$draft"){
+        return Err(Error::Uncertain);
+    }
+    let message_id=super::native_append::facts(&raw.raw).map_err(db)?.message_id;
+    let tx=dbx.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
+    let labels=graph(&tx)?;
+    let (thread,mut states)=super::native_append::replace_known(&tx,&from.email,&from.key,&from.box_info.id,from.uid,
+        from.box_info.epoch,&home.id,uid,home.epoch,&seen.words,raw,seen.modseq,now).map_err(db)?;
+    let placed=Placed{id:from.email.clone(),uid,key:seen.key.clone(),modseq:seen.modseq};
+    let mut changes=Vec::new();
+    set_virtual(&tx,&placed,&labels,&seen,&mut changes)?;
+    changes.retain(|(kind,_,_)|*kind!="Email");
+    if !changes.is_empty(){
+        let (generation,seq)=rev(&tx)?;
+        let at=now.format("%Y-%m-%d %H:%M:%S%.f+00:00").to_string();
+        states.extend(state_frame(&tx,generation,seq,changes,&at).map_err(db)?);
+    }
+    tx.commit().map_err(db)?;
+    Ok((thread,states,message_id))
+}

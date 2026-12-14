@@ -406,6 +406,112 @@ fn sent_patch(owner:&Owner,id:&str,patch:&serde_json::Map<String,serde_json::Val
             remove:original.difference(&after).cloned().collect()},
     })
 }
+
+fn file_accepted_gmail(
+    owner:&mut Owner,original:Option<super::gmail_index::GmailObject>,
+    receipt:&super::oauth_https::GmailReceipt,draft:&Draft,
+)->Result<Acceptance,ProviderError>{
+    use super::gmail_index::{GmailUpload,commit_upload,gmail_folder,sent_draft};
+    let mut result=Acceptance{sent_email:None,sent_thread:None,delivered_message_id:Some(draft.message_id.clone())};
+    let home=gmail_folder(&owner.index,"all")?;
+    // A fresh accepted message may not be visible in IMAP yet. Never issue
+    // another send (nor delete the old draft) merely because lookup is empty.
+    let Some((uid,seen,raw))=owner.provider.gmail_sent_lookup(&home,&receipt.key)?else{return Ok(result);};
+    if raw.upstream_thread!=receipt.thread{return Err(ProviderError::Uncertain);}
+    let already:Option<(String,String,String)>=owner.index.query_row("SELECT id,thread_id,message_id FROM emails
+        WHERE upstream_id=? AND orphaned_from=''",[&receipt.key],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))
+        .optional().map_err(|_|ProviderError::Uncertain)?;
+    if let Some((email,thread,mid))=already{
+        if original.as_ref().is_none_or(|old|old.email!=email||old.key!=receipt.key){
+            result.sent_email=Some(email);result.sent_thread=Some(thread);result.delivered_message_id=Some(mid);
+            return Ok(result);
+        }
+    }
+    let (email,thread,mid,states)=if let Some(old)=original{
+        if old.key!=receipt.key{
+            // Confirm the exact, still-draft object after delivery. A stale
+            // UID or an edited draft cannot authorize retirement.
+            let last=owner.provider.gmail_label_one(&old.box_info.name,old.box_info.epoch,old.uid)?;
+            if last.key!=old.key||!last.words.contains("$draft"){return Err(ProviderError::Uncertain);}
+            let (retire,retire_uid)=if old.box_info.role=="all"{
+                let trash=gmail_folder(&owner.index,"trash")?;
+                let moved=owner.provider.gmail_move_known(&old.box_info.name,old.box_info.epoch,old.uid,&old.key,
+                    &trash.name,&trash.name,trash.epoch)?;
+                if !moved.seen.words.contains("$draft"){return Err(ProviderError::Uncertain);}
+                (trash,moved.uid)
+            }else{(old.box_info.clone(),old.uid)};
+            owner.provider.gmail_expunge_known(&retire.name,retire.epoch,retire_uid,&old.key)
+                .map_err(|_|ProviderError::Uncertain)?;
+        }
+        let (thread,states,mid)=sent_draft(&mut owner.index,&old,&home,uid,seen,raw,clock())?;
+        (old.email,thread,mid,states)
+    }else{
+        let mid=append::facts(&raw.raw).map_err(|_|ProviderError::Uncertain)?.message_id;
+        let upload=GmailUpload{folder:home.name.clone(),home,label:Some("\\Sent".into())};
+        let (email,states)=commit_upload(&mut owner.index,&upload,uid,seen,raw,clock())?;
+        let thread=owner.index.query_row("SELECT thread_id FROM emails WHERE id=?",[&email],|r|r.get(0))
+            .map_err(|_|ProviderError::Uncertain)?;
+        (email,thread,mid,states)
+    };
+    if !states.is_empty(){let _=owner.events.committed(&states);}
+    result.sent_email=Some(email);result.sent_thread=Some(thread);result.delivered_message_id=Some(mid);
+    Ok(result)
+}
+
+
+fn gmail_sent_action(owner:&mut Owner,id:&str,action:&crate::protocol::submission_plans::SentAction)
+    ->Result<(),DeliveryFailure>{
+    use crate::protocol::{batch_email::Delta,submission_plans::SentAction};
+    use serde_json::Value;
+    let ids=[id.to_owned()];
+    if matches!(action,SentAction::Destroy){return gmail_destroy_batch(owner,&ids).map_err(delivery_write_error);}
+    let SentAction::Patch(patch)=action else{return Err(DeliveryFailure::Refused);};
+    let mut q=owner.index.prepare("SELECT distinct b.id FROM memberships m JOIN mailboxes b ON b.id=m.mailbox_id
+        WHERE m.email_id=? AND b.hidden=0 AND b.no_select=0").map_err(|_|DeliveryFailure::Internal)?;
+    let before=q.query_map([id],|r|r.get::<_,String>(0)).map_err(|_|DeliveryFailure::Internal)?
+        .collect::<rusqlite::Result<BTreeSet<_>>>().map_err(|_|DeliveryFailure::Internal)?;
+    drop(q);
+    let raw:String=owner.index.query_row("SELECT keywords FROM emails WHERE id=? AND orphaned_from=''",[id],|r|r.get(0))
+        .map_err(|_|DeliveryFailure::MissingDraft)?;
+    let indexed:BTreeMap<String,bool>=serde_json::from_str(&raw).map_err(|_|DeliveryFailure::Internal)?;
+    let flags:BTreeSet<String>=indexed.into_iter().filter_map(|(k,v)|v.then_some(k)).collect();
+    let (mut boxes,mut words)=(before.clone(),flags.clone());
+    for (field,value) in patch{
+        if let Some((name,key))=field.split_once('/'){
+            let yes=match value{Value::Bool(on)=>*on,Value::Null=>false,_=>return Err(DeliveryFailure::Refused)};
+            let (dest,key)=match name{
+                "mailboxIds"=>(&mut boxes,key.to_string()),
+                "keywords"=>(&mut words,key.to_ascii_lowercase()),
+                _=>return Err(DeliveryFailure::Refused),
+            };
+            if yes{dest.insert(key);}else{dest.remove(&key);}
+        }else{
+            let (dest,keyword)=match field.as_str(){
+                "mailboxIds"=>(&mut boxes,false),"keywords"=>(&mut words,true),_=>return Err(DeliveryFailure::Refused),
+            };
+            let selected=value.as_object().filter(|o|o.len()<=500).ok_or(DeliveryFailure::Refused)?;
+            dest.clear();
+            for (k,v) in selected{
+                if v.as_bool().ok_or(DeliveryFailure::Refused)?{
+                    dest.insert(if keyword{k.to_ascii_lowercase()}else{k.clone()});
+                }
+            }
+        }
+    }
+    if !words.iter().all(|w|crate::protocol::keyword_update::valid_keyword(w)){return Err(DeliveryFailure::Refused);}
+    if boxes.len()>1&&boxes!=before{return Err(DeliveryFailure::Refused);}
+    if !boxes.is_empty()&&boxes!=before{
+        let delta=Delta{add:boxes.difference(&before).cloned().collect(),remove:before.difference(&boxes).cloned().collect()};
+        gmail_mailbox_batch(owner,&ids,&delta).map_err(delivery_write_error)?;
+    }
+    if words!=flags{
+        let delta=Delta{add:words.difference(&flags).cloned().collect(),remove:flags.difference(&words).cloned().collect()};
+        gmail_flag_batch(owner,&ids,&delta).map_err(delivery_write_error)?;
+    }
+    Ok(())
+}
+
+
 impl AccountDelivery for NativePorts{
     fn load_draft(&mut self,id:&str)->Result<Draft,DeliveryFailure>{
         let mut owner=self.owner().map_err(delivery_error)?;
@@ -437,18 +543,45 @@ impl AccountDelivery for NativePorts{
             }
             found
         }else{None};
+        let original=if is_gmail{
+            let old=super::gmail_index::gmail_object(&owner.index,&draft.email).map_err(delivery_error)?;
+            if matches!(old.box_info.role.as_str(),"all"|"trash"){
+                let seen=owner.provider.gmail_label_one(&old.box_info.name,old.box_info.epoch,old.uid).map_err(delivery_error)?;
+                if seen.key!=old.key{return Err(DeliveryFailure::Unavailable);}
+                if seen.words.contains("$draft"){
+                    let remote=owner.provider.fetch_known(&old.box_info.name,old.box_info.epoch,old.uid).map_err(delivery_error)?;
+                    if remote!=draft.bytes{return Err(DeliveryFailure::Unavailable);}
+                    Some(old)
+                }else{None}
+            }else{None}
+        }else{None};
         let attempt=owner.begin(Kind::Submit).map_err(delivery_error)?;
-        let outcome=if is_gmail{owner.provider.send_gmail(&draft.bytes,thread.as_deref())}
-            else{owner.provider.send(&envelope.from,&envelope.recipients,&draft.bytes)};
-        match outcome{
-            Ok(())=>owner.submission_attempt=Some(attempt),
-            Err(e)=>return Err(delivery_error(owner.failed(attempt,e,false))),
-        }
-
-        // The outer SubmissionWriter has not recorded the old submission yet.
-        Ok(Acceptance{sent_email:None,sent_thread:None,delivered_message_id:Some(draft.message_id.clone())})
+        let fallback=Acceptance{sent_email:None,sent_thread:None,delivered_message_id:Some(draft.message_id.clone())};
+        let acceptance=if is_gmail{
+            let receipt=match owner.provider.send_gmail(&draft.bytes,thread.as_deref()){
+                Ok(receipt)=>receipt,
+                Err(error)=>return Err(delivery_error(owner.failed(attempt,error,false))),
+            };
+            match file_accepted_gmail(&mut owner,original,&receipt,draft){
+                Ok(value)=>value,
+                Err(_)=>{
+                    // Delivery already completed. Keep the durable journal
+                    // after recording accepted Submission; no client retry.
+                    owner.provider.require_reconcile();
+                    fallback
+                }
+            }
+        }else{
+            if let Err(error)=owner.provider.send(&envelope.from,&envelope.recipients,&draft.bytes){
+                return Err(delivery_error(owner.failed(attempt,error,false)));
+            }
+            fallback
+        };
+        owner.submission_attempt=Some(attempt);
+        Ok(acceptance)
     }
-    fn supports_post_send(&self)->bool{self.owner().is_ok_and(|owner|!owner.provider.is_gmail())}
+    fn supports_post_send(&self)->bool{self.owner().is_ok()}
+    fn provider_files_sent(&self)->bool{self.owner().is_ok_and(|owner|owner.provider.is_gmail())}
     fn mail_state(&mut self)->Result<String,DeliveryFailure>{
         let owner=self.owner().map_err(delivery_error)?;
         owner.index.query_row("SELECT generation||'-'||email_seq FROM index_meta WHERE id=1 AND ready=1",
@@ -459,9 +592,9 @@ impl AccountDelivery for NativePorts{
         use crate::protocol::{batch_index::AccountMutator,submission_plans::SentAction};
         let ids=[id.to_owned()];
         {
-            let owner=self.owner().map_err(delivery_error)?;
+            let mut owner=self.owner().map_err(delivery_error)?;
             owner.unblocked().map_err(delivery_error)?;
-            if owner.provider.is_gmail(){return Err(DeliveryFailure::Unavailable);}
+            if owner.provider.is_gmail(){return gmail_sent_action(&mut owner,id,action);}
         }
         match action{
             SentAction::Destroy=>self.destroy_acknowledged(&ids).map_err(delivery_write_error),
@@ -478,6 +611,7 @@ impl AccountDelivery for NativePorts{
     fn delivery_indexed(&mut self)->bool{
         let Ok(mut owner)=self.0.lock() else{return false;};
         let Some(attempt)=owner.submission_attempt.take() else{return false;};
+        if owner.provider.writes_blocked(){return false;}
         owner.finish(attempt).is_ok()
     }
 

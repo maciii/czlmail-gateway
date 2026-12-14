@@ -106,7 +106,8 @@ pub(super) fn post(host:&'static str,path:&str,body:&[u8])->Result<(u16,Zeroizin
     response(&mut BufReader::new(conn))
 }
 
-pub(super) fn gmail_send(token:&str,raw:&[u8],thread:Option<&str>)->Result<(),Error>{
+pub(super) struct GmailReceipt{pub key:String,pub thread:String}
+pub(super) fn gmail_send(token:&str,raw:&[u8],thread:Option<&str>)->Result<GmailReceipt,Error>{
     use base64::{Engine,engine::general_purpose::URL_SAFE};
     if raw.len()>35_000_000||token.is_empty()||token.len()>16_384||!token.bytes().all(|b|(0x21..=0x7e).contains(&b)){
         return Err(Error::Protocol);
@@ -147,7 +148,8 @@ pub(super) fn gmail_send(token:&str,raw:&[u8],thread:Option<&str>)->Result<(),Er
     if [&receipt.id,&receipt.thread].iter().any(|s|s.is_empty()||s.len()>16||!s.bytes().all(|b|b.is_ascii_hexdigit())){
         return Err(Error::Uncertain);
     }
-    Ok(())
+    let stable=|v:&str|u64::from_str_radix(v,16).ok().filter(|v|*v!=0).map(|v|format!("gm:{v}")).ok_or(Error::Uncertain);
+    Ok(GmailReceipt{key:stable(&receipt.id)?,thread:stable(&receipt.thread)?})
 }
 
 pub(crate) fn gmail_profile_email(token:&str)->Result<String,Error>{

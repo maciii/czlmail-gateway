@@ -56,6 +56,7 @@ pub trait AccountDelivery {
     fn delivery_indexed(&mut self)->bool{true}
     /// Explicit opt-in to account-owned synthetic Sent actions.
     fn supports_post_send(&self)->bool{false}
+    fn provider_files_sent(&self)->bool{false}
     fn mail_state(&mut self)->Result<String,DeliveryFailure>{Err(DeliveryFailure::Unavailable)}
     fn finish_sent(&mut self,_email:&str,_action:&SentAction)->Result<(),DeliveryFailure>{
         Err(DeliveryFailure::Unavailable)
@@ -203,12 +204,13 @@ fn view(id: &str, thread: &str, sent: &str, status: Value) -> Value {
         "deliveryStatus":status,"dsnBlobIds":[],"mdnBlobIds":[]})
 }
 
-fn duplicate(db: &Connection, account: &str, draft: &Draft, hash: &str, now: &DateTime<Utc>)
+fn duplicate(db: &Connection, account: &str, draft: &Draft, hash: &str, now: &DateTime<Utc>, provider_files:bool)
     -> rusqlite::Result<Option<Value>> {
     let cut=now.checked_sub_signed(Duration::minutes(10)).ok_or(rusqlite::Error::InvalidQuery)?;
     db.query_row("SELECT public_id,thread_id,send_at,delivery_status FROM email_submissions
-        WHERE account_id=? AND email_id=? AND created_at>? AND (content_hash=? OR (?<>'' AND message_id=?))
-        ORDER BY id DESC LIMIT 1", params![account,draft.email,sql_date(&cut),hash,draft.message_id,draft.message_id],
+        WHERE account_id=?1 AND created_at>?3 AND ((email_id=?2 AND (content_hash=?4 OR (?5<>'' AND message_id=?5)))
+            OR (?6 AND content_hash=?4))
+        ORDER BY id DESC LIMIT 1", params![account,draft.email,sql_date(&cut),hash,draft.message_id,provider_files],
         |r| {
             let time:String=r.get(2)?;
             let canonical=crate::protocol::legacy_time(&time).ok_or(rusqlite::Error::InvalidQuery)?;
@@ -226,7 +228,7 @@ struct Created{
     view:Value,
     /// Present only for freshly accepted and recorded deliveries. A deduped
     /// request must never refile or delete the initial message.
-    fresh:Option<(String,String)>,
+    fresh:Option<(String,String,bool,bool)>,
 }
 
 fn create<D: AccountDelivery>(
@@ -259,7 +261,8 @@ fn create<D: AccountDelivery>(
     }
     let hash:String=Sha256::digest(&draft.bytes).iter().map(|b|format!("{b:02x}")).collect();
     let now=owned.delivery.now();
-    if let Some(prior)=duplicate(&owned.db,account,&draft,&hash,&now).map_err(storage)? {
+    let provider_files=owned.delivery.provider_files_sent();
+    if let Some(prior)=duplicate(&owned.db,account,&draft,&hash,&now,provider_files).map_err(storage)? {
         return Ok(Created{view:prior,fresh:None});
     }
     if owned.suspended {return Err(error("serverFail","Delivery requires reconciliation; no repeat send."));}
@@ -292,9 +295,12 @@ fn create<D: AccountDelivery>(
         Err(failure)=>return Err(from_port(failure)),
     };
     let draft_id=draft.email.clone();
+    let safe_sent=!provider_files||receipt.sent_email.as_ref().is_some_and(|s|!s.is_empty());
     let delivered=receipt.sent_email.filter(|s|!s.is_empty()).unwrap_or(draft.email);
     let thread=receipt.sent_thread.filter(|s|!s.is_empty()).unwrap_or(draft.thread);
-    let mid=receipt.delivered_message_id.filter(|s|!s.is_empty()).unwrap_or(draft.message_id);
+    let mid=if provider_files{draft.message_id}else{
+        receipt.delivered_message_id.filter(|s|!s.is_empty()).unwrap_or(draft.message_id)
+    };
     let now=owned.delivery.now();
     let status=Value::Object(env.recipients.iter().map(|r| (r.clone(),
         json!({"smtpReply":"250 2.0.0 Accepted","delivered":"queued","displayed":"unknown"}))).collect());
@@ -316,7 +322,7 @@ fn create<D: AccountDelivery>(
         // invite a duplicate send. This in-memory fence is not durable.
         owned.suspended=true;
     }
-    Ok(Created{view:view(&id,&thread,&date(&now),status),fresh:written.is_ok().then_some((draft_id,delivered))})
+    Ok(Created{view:view(&id,&thread,&date(&now),status),fresh:written.is_ok().then_some((draft_id,delivered,safe_sent,provider_files))})
 }
 
 fn objects<'a>(value: &'a Value, key:&str) -> Result<Option<&'a Map<String,Value>>,Value> {
@@ -358,11 +364,11 @@ fn run<D:AccountDelivery>(
         match create(account,owned,arg,ids) {
             Ok(created)=>{
                 let sid=created.view["id"].as_str().unwrap_or_default().to_owned();
-                if let Some((draft,delivered))=created.fresh{
+                if let Some((draft,delivered,safe_sent,provider_files))=created.fresh{
                     if let Some(plan)=plans.get(&format!("#{cid}")){
-                        followups.push((draft,plan.clone()));
+                        followups.push((if provider_files{delivered}else{draft},plan.clone(),safe_sent));
                     }else if let Some(plan)=plans.get(&sid){
-                        followups.push((delivered,plan.clone()));
+                        followups.push((delivered,plan.clone(),safe_sent));
                     }
                 }
                 ids.insert(cid.clone(),sid);
@@ -408,8 +414,10 @@ fn run<D:AccountDelivery>(
     let implicit=if followups.is_empty(){None}else{
         let initial=owned.delivery.mail_state();
         let mut result=super::submission_plans::Results::new(account,initial.as_ref().ok().cloned());
-        for (email,action) in followups{
-            let outcome=if owned.suspended||initial.is_err(){
+        for (email,action,safe_sent) in followups{
+            let outcome=if !safe_sent{
+                Err(error("serverFail","Provider accepted delivery but the Sent copy is not yet available. Do not resend."))
+            }else if owned.suspended||initial.is_err(){
                 Err(error("serverFail","A prior write needs reconciliation."))
             }else{
                 super::submission_plans::validate(&action).and_then(|()|{
