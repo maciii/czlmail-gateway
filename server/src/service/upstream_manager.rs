@@ -143,6 +143,9 @@ struct State {
     running: HashMap<String, Arc<Managed>>,
     /// accountId → last status recorded, to detect changes.
     statuses: HashMap<String, String>,
+    /// Every upstream run or start has seen and remove has not: the rows a
+    /// settings change restarts.
+    known: HashSet<String>,
     /// User public id → push connections.
     clients: HashMap<String, usize>,
     /// Serialise starting and stopping one upstream.
@@ -340,6 +343,7 @@ impl UpstreamManager {
 
     async fn start_locked(&self, row: &UpstreamRow) {
         let id = row.public_id.clone();
+        lock(&self.state).known.insert(id.clone());
         let user_id = match self.user_public_id(row.user_id).await {
             Ok(Some(u)) => u,
             Ok(None) => {
@@ -495,7 +499,11 @@ impl UpstreamManager {
         let l = self.account_lock(id);
         let _g = l.lock().await;
         self.stop_one(id).await;
-        lock(&self.state).statuses.remove(id);
+        {
+            let mut st = lock(&self.state);
+            st.statuses.remove(id);
+            st.known.remove(id);
+        }
         if let Err(err) = mailindex::Store::remove(&self.data_dir, id).await {
             tracing::error!(account = %id, err = %err, "remove upstream index");
         }
@@ -518,6 +526,7 @@ impl UpstreamManager {
             let l = self.account_lock(&id);
             let _g = l.lock().await;
             self.stop_one(&id).await;
+            lock(&self.state).known.remove(&id);
             if let Err(err) = mailindex::Store::remove(&self.data_dir, &id).await {
                 tracing::error!(account = %id, err = %err, "remove upstream index");
             }
@@ -567,6 +576,10 @@ impl UpstreamManager {
         let Some(m) = self.me.upgrade() else {
             return;
         };
+        // The upstreams that exist now, as Go reads them inside the callback: the
+        // rows are read later on a task, and an upstream added meanwhile starts
+        // with the new settings anyway; restarting it too would race its start.
+        let known = lock(&self.state).known.clone();
         self.background(async move {
             let rows: Vec<UpstreamRow> = match sqlx::query_as("SELECT * FROM upstreams")
                 .fetch_all(&m.db)
@@ -579,7 +592,9 @@ impl UpstreamManager {
                 }
             };
             for row in rows {
-                if private || row.proxy_mode == crate::model::PROXY_FOLLOW {
+                if known.contains(&row.public_id)
+                    && (private || row.proxy_mode == crate::model::PROXY_FOLLOW)
+                {
                     let m2 = Arc::clone(&m);
                     m.background(async move { m2.restart(&row).await });
                 }
