@@ -14,6 +14,12 @@ struct ProbeTimeout(#[source] tokio::time::error::Elapsed);
 /// Tests the IMAP and SMTP servers of `cfg`: sign in, capabilities, and for
 /// SMTP EHLO + AUTH without sending anything.
 pub async fn probe(cfg: &Config) -> ProbeReport {
+    probe_within(cfg, PROBE_TIMEOUT).await
+}
+
+/// [`probe`] with one deadline for both servers, QUIT included.
+pub(super) async fn probe_within(cfg: &Config, limit: Duration) -> ProbeReport {
+    let deadline = tokio::time::Instant::now() + limit;
     let mut rep = ProbeReport::default();
     let imap = async {
         let mut c = connect(cfg, &default_sign_in(), None, None).await?;
@@ -21,7 +27,7 @@ pub async fn probe(cfg: &Config) -> ProbeReport {
         c.logout().await;
         Ok::<_, crate::service::upstream::Error>(caps)
     };
-    rep.imap = match tokio::time::timeout(PROBE_TIMEOUT, imap).await {
+    rep.imap = match tokio::time::timeout_at(deadline, imap).await {
         Ok(Ok(caps)) => ProbePart {
             ok: true,
             capabilities: Some(caps),
@@ -33,9 +39,10 @@ pub async fn probe(cfg: &Config) -> ProbeReport {
     if cfg.smtp.host.is_empty() {
         return rep;
     }
-    let smtp = match tokio::time::timeout(PROBE_TIMEOUT, dial_smtp(cfg)).await {
+    let smtp = match tokio::time::timeout_at(deadline, dial_smtp(cfg)).await {
         Ok((Ok(mut c), mechs)) => {
-            c.quit().await;
+            // Signed in is the result; QUIT only must not outlast the test.
+            let _ = tokio::time::timeout_at(deadline, c.quit()).await;
             ProbePart {
                 ok: true,
                 auth: mechs,

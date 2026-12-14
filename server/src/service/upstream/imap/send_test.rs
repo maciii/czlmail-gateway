@@ -263,3 +263,77 @@ async fn smtp_data_timeout_reports_data_stage() {
     let err = up.send(&msg(&["a@example.test"])).await.unwrap_err();
     assert_eq!(err.stage, STAGE_DATA, "{err:?}");
 }
+
+async fn silent_listener() -> (String, tokio::task::JoinHandle<()>) {
+    let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = ln.local_addr().unwrap().to_string();
+    let hold = tokio::spawn(async move {
+        let mut conns = Vec::new();
+        while let Ok((c, _)) = ln.accept().await {
+            conns.push(c);
+        }
+    });
+    (addr, hold)
+}
+
+/// One deadline covers the IMAP and SMTP tests together.
+#[tokio::test]
+async fn probe_shares_one_deadline() {
+    let (imap_addr, h1) = silent_listener().await;
+    let (smtp_addr, h2) = silent_listener().await;
+    let mut cfg = config(&imap_addr, "user", "pass", None);
+    let (host, port) = smtp_addr.rsplit_once(':').unwrap();
+    cfg.smtp = Endpoint {
+        host: host.into(),
+        port: port.parse().unwrap(),
+        tls: TLS_NONE.into(),
+        ..Endpoint::default()
+    };
+    let start = std::time::Instant::now();
+    let rep = super::probe::probe_within(&cfg, Duration::from_millis(800)).await;
+    let took = start.elapsed();
+    assert!(!rep.imap.ok && !rep.smtp.unwrap().ok);
+    assert!(took < Duration::from_millis(1400), "took {took:?}");
+    h1.abort();
+    h2.abort();
+}
+
+/// QUIT after a successful SMTP sign-in stays within the deadline and does not
+/// change the result.
+#[tokio::test]
+async fn probe_quit_within_deadline() {
+    let fake = smtptest::new_fake().await;
+    fake.set_reply_async(Arc::new(|verb, _| {
+        Box::pin(async move {
+            if verb == "QUIT" {
+                std::future::pending::<()>().await;
+            }
+            String::new()
+        })
+    }));
+    let (host, port) = fake.host_port();
+    // An IMAP server that hangs up at once, so the SMTP test has the time.
+    let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let imap_addr = ln.local_addr().unwrap().to_string();
+    let closer = tokio::spawn(async move {
+        while let Ok((c, _)) = ln.accept().await {
+            drop(c);
+        }
+    });
+    let mut cfg = config(&imap_addr, "user", "pass", None);
+    cfg.smtp = Endpoint {
+        host,
+        port,
+        tls: TLS_NONE.into(),
+        ..Endpoint::default()
+    };
+    let rep = tokio::time::timeout(
+        Duration::from_secs(3),
+        super::probe::probe_within(&cfg, Duration::from_millis(800)),
+    )
+    .await
+    .expect("QUIT outlasted the probe deadline");
+    let smtp = rep.smtp.unwrap();
+    assert!(smtp.ok, "{smtp:?}");
+    closer.abort();
+}
