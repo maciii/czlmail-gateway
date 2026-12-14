@@ -12,6 +12,7 @@ pub mod audit_mask;
 pub mod basic_auth;
 pub mod errors;
 pub mod invalidation;
+pub mod jmap_accounts;
 pub mod mailindex;
 pub mod masterkey;
 pub mod metrics;
@@ -19,6 +20,7 @@ pub mod oauth;
 pub mod oauth_apps;
 pub mod oauth_flow;
 pub mod oauth_tokens;
+pub mod overview;
 pub mod password;
 pub mod publicid;
 pub mod push_store;
@@ -27,6 +29,9 @@ pub mod settings;
 pub mod submission;
 pub mod system;
 pub mod upstream;
+pub mod upstream_cards;
+pub mod upstream_manager;
+pub mod upstreams;
 
 #[cfg(test)]
 mod auth_test;
@@ -34,3 +39,5 @@ mod auth_test;
 mod oauth_flow_test;
 #[cfg(test)]
 mod push_store_test;
+#[cfg(test)]
+mod upstreams_test;

@@ -50,7 +50,7 @@ pub use sent_copy::{SentCopyError, SentCopyTest};
 use changes::{ChangeLog, KIND_DESTROYED};
 
 /// The JMAP capability of the Identity and EmailSubmission methods.
-pub const SUBMISSION_CAPABILITY: &str = "urn:ietf:params:jmap:submission";
+pub use crate::service::jmap_accounts::SUBMISSION_CAPABILITY;
 
 /// EmailSubmission records are destroyed after a week.
 pub const SUBMISSION_RETENTION: Duration = Duration::from_secs(7 * 24 * 3600);

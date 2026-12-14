@@ -96,6 +96,11 @@ impl System {
         }
     }
 
+    /// Open EventSource connections of a user; "" counts every user's.
+    pub(crate) fn streams(&self, user_id: &str) -> usize {
+        (self.streams)(user_id)
+    }
+
     /// The gateway's public origin.
     pub fn base_url(&self) -> &str {
         &self.base_url

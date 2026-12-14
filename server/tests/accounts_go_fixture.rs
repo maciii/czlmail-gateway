@@ -21,10 +21,11 @@ use czlmail_gateway::service::errors::Error;
 use czlmail_gateway::service::invalidation::Invalidations;
 use czlmail_gateway::service::masterkey::load_keyring;
 use czlmail_gateway::service::oauth;
-use czlmail_gateway::service::oauth_flow::{OAuth, ProxyInput, UpstreamRunner, UpstreamWriter};
+use czlmail_gateway::service::oauth_flow::{OAuth, UpstreamRunner, UpstreamWriter};
 use czlmail_gateway::service::push_store::PushStore;
 use czlmail_gateway::service::ratelimit::RateLimiter;
 use czlmail_gateway::service::settings::Settings;
+use czlmail_gateway::service::upstreams::ProxyInput;
 use futures_util::future::BoxFuture;
 
 const MASTER_KEY: [u8; 32] = [7; 32];
