@@ -97,7 +97,8 @@ impl PreparedRuntime{
         ->Result<crate::native_provider::NativeEmailRoutes,crate::native_provider::ProviderError>{
         use crate::native_provider::{NativeEmailRoutes,ProviderError};
         use crate::protocol::{
-            DetachedImportMount,DetachedMailWriteMount,batch_index::SqliteEmailChanges,email_import::ImportService,
+            DetachedImportMount,DetachedMailWriteMount,DetachedMailboxMount,batch_index::SqliteEmailChanges,email_import::ImportService,
+            mailbox_index::SqliteMailboxPort,
         };
         let ports=self.prepare_native_ports(explicit,user,account,lease)?;
         let source=| |self.host.owned_provider_context(user,account,lease).map(|(db,_)|db);
@@ -106,8 +107,10 @@ impl PreparedRuntime{
         let drafts=ImportService::from_owned_parts(user.into(),account.into(),source()?,uploads.clone(),ports.clone());
         let import=ImportService::from_owned_parts(user.into(),account.into(),source()?,uploads,ports.clone());
         let changes=SqliteEmailChanges::new(source()?,ports.clone());
+        let mailbox=DetachedMailboxMount::new(user.into(),account.into(),lease.clone(),
+            SqliteMailboxPort::new(source()?,ports.clone()));
         Ok(NativeEmailRoutes{ports,mail:DetachedMailWriteMount::new(lease.clone(),drafts,changes),
-            import:DetachedImportMount::new(lease.clone(),import)})
+            import:DetachedImportMount::new(lease.clone(),import),mailbox})
     }
     pub fn claim_uploads<S:crate::protocol::blob_routes::UploadIdentitySource>(
         &self,source:S,

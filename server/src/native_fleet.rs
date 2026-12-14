@@ -12,7 +12,7 @@ use chrono::{DateTime,Utc};
 use rusqlite::OptionalExtension;
 use std::collections::BTreeSet;
 
-const MAX_NATIVE:usize=6;
+const MAX_NATIVE:usize=5;
 #[derive(Debug,thiserror::Error)]
 pub enum FleetError{
     #[error("explicit closed-copy native provider selection is invalid")]
@@ -105,7 +105,7 @@ impl PreparedRuntime{
                 self.create_native_index(true,&user,account,&lease,now)?;
             }
             let email=self.own_native_email_routes(true,&user,account,&lease)?;
-            self.host().allow_cached_body_values(account)?;
+            self.host().bind_native_cache(&user,account,&lease,email.ports.clone())?;
             let submit=if smtp{
                 if !email.ports.has_smtp()?{return Err(FleetError::Selection);}
                 let submission_db=self.owner().open_main().map_err(|_|FleetError::Catalogue)?;

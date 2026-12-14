@@ -121,7 +121,7 @@ pub(crate) fn store_initial(
     raw:super::imap_wire::RemoteMessage,now:DateTime<Utc>,
 )->Result<(),ProviderError>{
     store_in(db,mailbox,epoch,uid,words,&raw.raw,raw.received,now,
-        Incoming{upstream:raw.upstream_id,thread:raw.upstream_thread,modseq,mode:StoreMode::Initial})
+        Incoming{upstream:raw.upstream_id,thread:raw.upstream_thread,modseq,mode:StoreMode::Initial,body_structure:raw.layout,attachment:raw.attachment})
         .map(|_|()).map_err(|_|ProviderError::Protocol)
 }
 

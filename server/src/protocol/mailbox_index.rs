@@ -10,6 +10,7 @@ pub trait MailboxProvider {
     fn create_confirmed(&mut self, parent: &str, name: &str) -> Result<String, Error>;
     fn rename_confirmed(&mut self, id: &str, parent: &str, name: &str) -> Result<(), Error>;
     fn delete_confirmed(&mut self, id: &str) -> Result<(), Error>;
+    fn delete_with_policy(&mut self,id:&str,_remove_messages:bool)->Result<(),Error>{self.delete_confirmed(id)}
 }
 
 pub struct SqliteMailboxPort<P> {
@@ -84,5 +85,8 @@ impl<P: MailboxProvider> OwnedMailboxPort for SqliteMailboxPort<P> {
     }
     fn delete(&mut self, id: &str) -> Result<(), Error> {
         self.provider.delete_confirmed(id)
+    }
+    fn delete_with_policy(&mut self,id:&str,remove_messages:bool)->Result<(),Error>{
+        self.provider.delete_with_policy(id,remove_messages)
     }
 }

@@ -13,18 +13,19 @@ pub(crate) struct OwnedRead{
     root:PathBuf,
     account:String,
     lease:super::RunnerLease,
+    fallback:Option<std::sync::Arc<dyn CacheFallback>>,
 }
 impl OwnedRead{
     pub(crate) fn bound(root:PathBuf,account:String,lease:super::RunnerLease)->Self{
-        Self{root,account,lease}
+        Self{root,account,lease,fallback:None}
     }
     pub(super) fn open_body_value(&self,id:&str,now:DateTime<Utc>)->Result<Vec<u8>,crate::uploads::UploadError>{
         if !self.lease.live(){return Err(crate::uploads::UploadError::Storage);}
-        body(&self.root,&self.account,id,now,Some(256*1024)).map_err(|_|crate::uploads::UploadError::Storage)
+        active_body(&self.root,&self.account,id,now,Some(256*1024),self.fallback.as_deref()).map_err(|_|crate::uploads::UploadError::Storage)
     }
     pub(super) fn open(&self,id:&str,now:DateTime<Utc>)->Result<Vec<u8>,crate::uploads::UploadError>{
         if !self.lease.live(){return Err(crate::uploads::UploadError::Storage);}
-        match body(&self.root,&self.account,id,now,None){
+        match active_body(&self.root,&self.account,id,now,None,self.fallback.as_deref()){
             Ok(bytes)=>Ok(bytes),
             Err(Failure::Missing)=>Err(crate::uploads::UploadError::NotFound),
             Err(_)=>Err(crate::uploads::UploadError::Storage),
@@ -32,6 +33,52 @@ impl OwnedRead{
     }
 }
 
+
+pub(crate) trait CacheFallback:Send+Sync{
+    fn fetch_section(&self,email:&str,section:&str,limit:usize)->Result<Vec<u8>,crate::uploads::UploadError>;
+}
+impl OwnedRead{
+    pub(crate) fn with_fallback(mut self,source:std::sync::Arc<dyn CacheFallback>)->Self{
+        self.fallback=Some(source);self
+    }
+}
+fn active_body(
+    root:&Path,account:&str,blob:&str,now:DateTime<Utc>,budget:Option<usize>,fallback:Option<&dyn CacheFallback>,
+)->Result<Vec<u8>,Failure>{
+    match body(root,account,blob,now,budget){
+        Err(Failure::Missing)=>(),
+        found=>return found,
+    }
+    let source=fallback.ok_or(Failure::Missing)?;
+    let cap=budget.unwrap_or(MAX_UPLOAD);
+    let key=Key::parse(blob).ok_or(Failure::Missing)?;
+    let idx=Index::open(root,account).map_err(|_|Failure::Unavailable)?;
+    if !idx.ready().map_err(|_|Failure::Storage)?{return Err(Failure::Unavailable);}
+    let (layout,deleted)=idx.detached_cache_layout(key.id).map_err(|_|Failure::Storage)?.ok_or(Failure::Missing)?;
+    // Go's retained draft grace is strictly local. A deleted draft or expired
+    // message must not find another live UID at the provider.
+    if deleted.is_some(){return Err(Failure::Missing);}
+    let failed=|e|match e{
+        crate::uploads::UploadError::NotFound=>Failure::Missing,
+        crate::uploads::UploadError::TooLarge|crate::uploads::UploadError::Occupied=>Failure::Storage,
+        crate::uploads::UploadError::Storage=>Failure::Unavailable,
+    };
+    if key.section.is_empty(){
+        let bytes=source.fetch_section(key.id,"",cap).map_err(failed)?;
+        return if bytes.len()<=cap{Ok(bytes)}else{Err(Failure::Storage)};
+    }
+    if let Ok(transfer)=encoding(&layout,key.section){
+        let bytes=source.fetch_section(key.id,key.section,cap).map_err(failed)?;
+        if bytes.len()>cap{return Err(Failure::Storage);}
+        return decode_section(&transfer,&bytes);
+    }
+    // Older rows may not have a usable BODYSTRUCTURE. Decode the checked
+    // numeric child of the same raw message instead of guessing a codec.
+    let raw=source.fetch_section(key.id,"",budget.map_or(MAX_UPLOAD,|_|2*1024*1024)).map_err(failed)?;
+    let known=super::raw_mime::section(&raw,key.section).ok_or(Failure::Missing)?;
+    if known.bytes.len()>cap{return Err(Failure::Storage);}
+    decode_section(&known.encoding,known.bytes)
+}
 const MAX_FILES:usize=8192;
 const MAX_LAYOUT:usize=256*1024;
 const MAX_SECTION:usize=72;
@@ -211,7 +258,11 @@ fn decode_section(transfer:&str,bytes:&[u8])->Result<Vec<u8>,Failure>{
 }
 pub(crate) fn serve(req:&Request<Vec<u8>>,root:&Path,account:&str,blob:&str,name:&str,
     now:DateTime<Utc>)->Response<Vec<u8>>{
-    let value=match body(root,account,blob,now,None){
+    serve_source(req,root,account,blob,name,now,None)
+}
+pub(crate) fn serve_source(req:&Request<Vec<u8>>,root:&Path,account:&str,blob:&str,name:&str,
+    now:DateTime<Utc>,source:Option<&dyn CacheFallback>)->Response<Vec<u8>>{
+    let value=match active_body(root,account,blob,now,None,source){
         Ok(bytes)=>return blob_routes::attachment(req,bytes,name,&blob_routes::download_media(req)),
         Err(Failure::Missing)=>problem(StatusCode::NOT_FOUND,"about:blank",40421,
             "blob_not_found","The blob does not exist."),

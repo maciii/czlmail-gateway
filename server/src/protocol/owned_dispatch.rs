@@ -4,7 +4,7 @@ use super::{DetachedMailWriteMount,DetachedBatchEmailMount,DetachedIdentityMount
     DetachedSubmissionMount,batch_email::OwnedEmailChanges,email_import::AccountAppender,
     identity_set::IdentityCommands,keyword_mount::DetachedMutationMount,keyword_writer::KeywordRecoveryBackend,
     submission_set::AccountDelivery};
-const METHODS:[&str;4]=["Email/set","Email/import","EmailSubmission/set","Identity/set"];
+const METHODS:[&str;5]=["Email/set","Email/import","EmailSubmission/set","Identity/set","Mailbox/set"];
 const MAX_MOUNTS:usize=25;
 #[derive(Clone,Copy)]
 pub(super) enum Routing<'a>{
@@ -44,17 +44,19 @@ impl<'a> DetachedRoutes<'a>{
     pub fn import<P:AccountAppender>(&mut self,m:&'a DetachedImportMount<P>)->Result<(),RouteError>{
         self.add(m)
     }
-    pub(crate) fn email_write_family<A:AccountAppender,B:OwnedEmailChanges>(
+    pub(crate) fn email_write_family<A:AccountAppender,B:OwnedEmailChanges,M:super::mailbox_set::OwnedMailboxPort>(
         &mut self,writes:&'a DetachedMailWriteMount<A,B>,import:&'a DetachedImportMount<A>,
+        mailbox:&'a super::DetachedMailboxMount<M>,
     )->Result<(),RouteError>{
-        if self.mounts.len().saturating_add(2)>MAX_MOUNTS{return Err(RouteError::TooMany);}
-        if writes.account()!=import.account()||writes.user()!=import.user(){return Err(RouteError::Duplicate);}
+        if self.mounts.len().saturating_add(3)>MAX_MOUNTS{return Err(RouteError::TooMany);}
+        if writes.account()!=import.account()||writes.user()!=import.user()||writes.account()!=mailbox.account()||writes.user()!=mailbox.user(){return Err(RouteError::Duplicate);}
         if self.mounts.iter().any(|old|old.account()==writes.account()&&
-            (old.accepts("Email/set")||old.accepts("Email/import"))){
+            (old.accepts("Email/set")||old.accepts("Email/import")||old.accepts("Mailbox/set"))){
             return Err(RouteError::Duplicate);
         }
         self.mounts.push(writes);
         self.mounts.push(import);
+        self.mounts.push(mailbox);
         Ok(())
     }
     pub fn keywords<B:KeywordRecoveryBackend>(&mut self,m:&'a DetachedKeywordMount<B>)->Result<(),RouteError>{

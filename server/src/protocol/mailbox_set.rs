@@ -44,6 +44,7 @@ pub trait OwnedMailboxPort {
     fn create(&mut self, parent: &str, name: &str) -> Result<String, MailboxFailure>;
     fn rename(&mut self, id: &str, parent: &str, name: &str) -> Result<(), MailboxFailure>;
     fn delete(&mut self, id: &str) -> Result<(), MailboxFailure>;
+    fn delete_with_policy(&mut self,id:&str,_remove_messages:bool)->Result<(),MailboxFailure>{self.delete(id)}
 }
 
 pub struct MailboxService<B> {
@@ -331,7 +332,7 @@ fn set(
             no_destroy.insert(raw.into(), json!({"type":kind}));
             continue;
         }
-        match backend.delete(&row.id) {
+        match backend.delete_with_policy(&row.id,remove_messages) {
             Ok(()) => { ok_destroy.push(raw); wrote = true; }
             Err(e) => {
                 let denied = json!({"type":"forbidden","description":"the mail server refused to delete the mailbox"});

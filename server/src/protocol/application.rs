@@ -113,6 +113,11 @@ impl<A: Authenticator> Application<A> {
     pub(crate) fn route_in_detached_cache_rehearsal(
         &self,req:Request<Vec<u8>>,root:&Path,lease:&RunnerLease,now:chrono::DateTime<chrono::Utc>,
     )->Option<Response<Vec<u8>>>{
+        self.route_account_cache(req,root,lease,now,None)
+    }
+    pub(crate) fn route_account_cache(&self,req:Request<Vec<u8>>,root:&Path,lease:&RunnerLease,
+        now:chrono::DateTime<chrono::Utc>,source:Option<&dyn super::cached_mail::CacheFallback>,
+    )->Option<Response<Vec<u8>>>{
         use super::blob_routes::{Target,target,to_wire};
         let Some(Target::Download{account,id,name})=target(&req)
             .filter(|t|matches!(t,Target::Download{id,..} if id.starts_with(['m','p'])))
@@ -125,7 +130,7 @@ impl<A: Authenticator> Application<A> {
             return Some(to_wire(super::problem(StatusCode::SERVICE_UNAVAILABLE,"about:blank",50310,
                 "upstream_unavailable","The mailbox is unavailable.")));
         }
-        Some(super::cached_mail::serve(&req,root,account,id,&name,now))
+        Some(super::cached_mail::serve_source(&req,root,account,id,&name,now,source))
     }
 
 

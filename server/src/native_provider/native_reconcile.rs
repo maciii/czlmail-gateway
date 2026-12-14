@@ -174,7 +174,7 @@ pub(super) fn apply(db:&mut Connection,provider:&mut NativeAccount,when:DateTime
         let flag=&f.current.flags[&gain.uid];
         let added=native_append::store_owned(&tx,&f.local.id,f.local.epoch,gain.uid,&flag.flags,&gain.mail.raw,
             gain.mail.received,when,Incoming{upstream:gain.mail.upstream_id,thread:gain.mail.upstream_thread,
-                modseq:flag.modseq,mode:StoreMode::Append}).map_err(database)?;
+                modseq:flag.modseq,mode:StoreMode::Append,body_structure:gain.mail.layout,attachment:gain.mail.attachment}).map_err(database)?;
         states.extend(added.states);
         created+=1;
     }

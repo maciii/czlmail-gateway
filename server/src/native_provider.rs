@@ -6,10 +6,12 @@ mod provider_journal;
 pub(crate) use provider_journal::Journal;
 mod tls_provider;
 mod imap_wire;
+mod mime_shape;
 mod smtp_wire;
 mod native_append;
 mod native_mutate_index;
 mod native_reconcile;
+mod native_mailboxes;
 pub(crate) mod native_worker;
 pub(crate) fn new_alias_id()->Option<String>{native_append::id('i',13,20).ok()}
 mod initial_index;
@@ -57,6 +59,23 @@ impl NativeAccount{
         self.imap.as_mut().ok_or(ProviderError::Transport)
     }
 
+    pub(super) fn create_folder(&mut self,name:&str)->Result<(),ProviderError>{
+        if self.writes_blocked(){return Err(ProviderError::Uncertain);}
+        let result=self.read_session()?.create_folder(name);
+        self.remember(result)
+    }
+    pub(super) fn rename_folder(&mut self,from:&str,to:&str)->Result<(),ProviderError>{
+        if self.writes_blocked(){return Err(ProviderError::Uncertain);}
+        let result=self.read_session()?.rename_folder(from,to);
+        self.remember(result)
+    }
+    pub(super) fn delete_folder(&mut self,name:&str)->Result<(),ProviderError>{
+        if self.writes_blocked(){return Err(ProviderError::Uncertain);}
+        self.close();
+        let result=self.read_session()?.delete_folder(name);
+        self.remember(result)
+    }
+
     pub(crate) fn list_folders(&mut self)->Result<Vec<imap_wire::RemoteFolder>,ProviderError>{
         self.read_session()?.list_folders()
     }
@@ -97,6 +116,16 @@ impl NativeAccount{
     }
     /// Read bytes only after a matching immutable mailbox UID epoch was
     /// re-observed. A stale Go binding never reads a new message at that UID.
+    pub(super) fn fetch_section_bounded(&mut self,mailbox:&str,epoch:u32,uid:u32,section:&str,limit:usize)
+        ->Result<Vec<u8>,ProviderError>{
+        let session=self.read_session()?;
+        let point=session.examine(mailbox)?;
+        if point.uid_validity!=epoch{return Err(ProviderError::Protocol);}
+        let result=session.fetch_section(uid,section,limit);
+        if matches!(&result,Err(ProviderError::Protocol|ProviderError::Transport)){self.close();}
+        if !self.ready(){return Err(ProviderError::Account);}
+        result
+    }
     pub fn fetch_known(&mut self,mailbox:&str,epoch:u32,uid:u32)->Result<Vec<u8>,ProviderError>{
         let session=self.read_session()?;
         let current=session.examine(mailbox)?;
@@ -176,10 +205,11 @@ pub struct NativeEmailRoutes{
     pub ports:NativePorts,
     pub mail:crate::protocol::DetachedMailWriteMount<NativePorts,crate::protocol::batch_index::SqliteEmailChanges<NativePorts>>,
     pub import:crate::protocol::DetachedImportMount<NativePorts>,
+    pub mailbox:crate::protocol::DetachedMailboxMount<crate::protocol::mailbox_index::SqliteMailboxPort<NativePorts>>,
 }
 impl NativeEmailRoutes{
     pub fn install<'a>(&'a self,routes:&mut crate::protocol::DetachedRoutes<'a>)
         ->Result<(),crate::protocol::RouteError>{
-        routes.email_write_family(&self.mail,&self.import)
+        routes.email_write_family(&self.mail,&self.import,&self.mailbox)
     }
 }

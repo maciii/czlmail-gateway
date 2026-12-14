@@ -37,6 +37,8 @@ pub trait FixtureWorker {
 struct Worker{
     lease:RunnerLease,
     owner:Box<dyn FixtureWorker>,
+    #[cfg(feature="provider-source")]
+    native:Option<crate::native_provider::NativePorts>,
 }
 
 pub struct OwnedRequestRoutes<'a,S>{
@@ -162,7 +164,9 @@ impl<A:Authenticator> DetachedHost<A>{
         if self.quiescing{return Err(HostError::Draining);}
         if self.workers.contains_key(account){return Err(HostError::Duplicate);}
         let lease=self.gateway.application().admit_runner(account,status).map_err(|_|HostError::Ownership)?;
-        self.workers.insert(account.into(),Worker{lease:lease.clone(),owner:Box::new(owner)});
+        self.workers.insert(account.into(),Worker{lease:lease.clone(),owner:Box::new(owner),
+            #[cfg(feature="provider-source")]
+            native:None});
         Ok(lease)
     }
 
@@ -170,6 +174,19 @@ impl<A:Authenticator> DetachedHost<A>{
     /// detached observation. Untrusted HTTP data cannot mint this revision.
     /// Mount retained decoded Email/get values for one admitted detached
     /// account, never a network fallback or a contact to a live provider.
+    #[cfg(feature="provider-source")]
+    pub(crate) fn bind_native_cache(&mut self,user:&str,account:&str,lease:&RunnerLease,
+        source:crate::native_provider::NativePorts)->Result<(),HostError>{
+        if self.quiescing||!self.gateway.application_ref().runner_matches_user(account,user,lease){
+            return Err(HostError::Ownership);
+        }
+        let worker=self.workers.get_mut(account).ok_or(HostError::Ownership)?;
+        if worker.native.is_some(){return Err(HostError::Duplicate);}
+        self.gateway.install_native_cached_values(account,lease,source.clone()).map_err(|_|HostError::Ownership)?;
+        worker.native=Some(source);
+        Ok(())
+    }
+
     pub fn allow_cached_body_values(&mut self,account:&str)->Result<(),HostError>{
         if self.quiescing{return Err(HostError::Draining);}
         let worker=self.workers.get(account).ok_or(HostError::Ownership)?;
@@ -270,6 +287,11 @@ impl<A:Authenticator> DetachedHost<A>{
             T::System if routes.system_status=>self.gateway.detached_system_status(&req,self.events.online_count()),
             T::MailCache(account) if routes.retained_mail=>{
                 if let Some(worker)=self.workers.get(&account){
+                    #[cfg(feature="provider-source")]
+                    if let Some(native)=&worker.native{
+                        return OwnedReply::Response(self.gateway.route_detached_native_mail(req,&worker.lease,now,native)
+                            .unwrap_or_else(not_found));
+                    }
                     self.gateway.route_detached_cached_mail(req,&worker.lease,now)
                 }else{
                     // Validate authentication and catalogue before distinguishing

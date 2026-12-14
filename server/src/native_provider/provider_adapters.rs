@@ -259,11 +259,11 @@ impl AccountAppender for NativePorts{
             owner.provider.require_reconcile();
             return Ok(Appended::MissingIndex);
         }
-        let saved=match owner.provider.fetch_known(&folder.name,uid_validity,uid){
+        let saved=match owner.provider.fetch_initial(&folder.name,uid_validity,uid){
             Ok(bytes)=>bytes,
             Err(_)=>{owner.provider.require_reconcile();return Ok(Appended::MissingIndex);}
         };
-        let committed=append::store(&mut owner.index,mailbox,uid_validity,uid,words,&saved,received,clock());
+        let committed=append::store(&mut owner.index,mailbox,uid_validity,uid,words,saved,clock());
         match committed{
             Ok(committed)=>{
                 let _=owner.events.committed(&committed.states);
@@ -486,5 +486,137 @@ impl crate::protocol::batch_index::AccountMutator for NativePorts{
             }
         }
         owner.finish(attempt).map_err(batch_error)
+    }
+}
+
+fn mailbox_error(e:ProviderError)->crate::protocol::mailbox_set::MailboxFailure{
+    use crate::protocol::mailbox_set::MailboxFailure as M;
+    match e{
+        ProviderError::Account=>M::Missing,
+        ProviderError::Rejected|ProviderError::Unsupported=>M::Denied,
+        ProviderError::Authentication|ProviderError::Key=>M::Unavailable{state:"authRequired",code:40110},
+        ProviderError::Protocol=>M::Internal,
+        _=>M::Unavailable{state:"unreachable",code:50210},
+    }
+}
+impl crate::protocol::mailbox_index::MailboxProvider for NativePorts{
+    fn ready(&mut self)->Result<(),crate::protocol::mailbox_set::MailboxFailure>{
+        crate::protocol::batch_index::AccountMutator::ready(self).map_err(|e|match e{
+            crate::protocol::batch_email::WriteError::Offline{state,code}=>
+                crate::protocol::mailbox_set::MailboxFailure::Unavailable{state,code},
+            _=>mailbox_error(ProviderError::Uncertain),
+        })
+    }
+    fn create_confirmed(&mut self,parent:&str,name:&str)->Result<String,crate::protocol::mailbox_set::MailboxFailure>{
+        use super::native_mailboxes as m;
+        let mut owner=self.owner().map_err(mailbox_error)?;
+        owner.unblocked().map_err(mailbox_error)?;
+        let before=owner.provider.list_folders().map_err(mailbox_error)?;
+        let delim=before.iter().find(|p|p.name.eq_ignore_ascii_case("INBOX")).or_else(||before.first())
+            .and_then(|f|f.delimiter);
+        let dest=m::location(&owner.index,parent,name,delim).map_err(mailbox_error)?;
+        if before.iter().any(|f|f.name==dest.full){return Err(mailbox_error(ProviderError::Rejected));}
+        let attempt=owner.begin(Kind::Append).map_err(mailbox_error)?;
+        if let Err(e)=owner.provider.create_folder(&dest.full){return Err(mailbox_error(owner.failed(attempt,e,false)));}
+        let result=(||->Result<_,ProviderError>{
+            let current=owner.provider.list_folders()?.into_iter().find(|r|r.name==dest.full).ok_or(ProviderError::Uncertain)?;
+            let (point,uids)=owner.provider.uid_inventory(&dest.full)?;
+            if !uids.is_empty()||!owner.provider.ready(){return Err(ProviderError::Uncertain);}
+            m::created(&mut owner.index,&dest,&current,point,clock())
+        })();
+        match result{
+            Ok((id,states))=>{let _=owner.events.committed(&states);let _=owner.finish(attempt);Ok(id)},
+            Err(_)=>Err(mailbox_error(owner.failed(attempt,ProviderError::Uncertain,true))),
+        }
+    }
+    fn rename_confirmed(&mut self,id:&str,parent:&str,name:&str)->Result<(),crate::protocol::mailbox_set::MailboxFailure>{
+        use super::native_mailboxes as m;
+        let mut owner=self.owner().map_err(mailbox_error)?;
+        owner.unblocked().map_err(mailbox_error)?;
+        let source=m::get(&owner.index,id).map_err(mailbox_error)?;
+        let before=owner.provider.list_folders().map_err(mailbox_error)?;
+        let delim=before.iter().find(|p|p.name.eq_ignore_ascii_case("INBOX")).or_else(||before.first())
+            .and_then(|f|f.delimiter);
+        let dest=m::location(&owner.index,parent,name,delim).map_err(mailbox_error)?;
+        if dest.full==source.name{return Ok(());}
+        let plan=m::rename_plan(&owner.index,&source,&dest).map_err(mailbox_error)?;
+        let prefix=format!("{}{}",source.name,source.delim);
+        if before.iter().any(|r|{
+            plan.iter().any(|(_,path)|*path==r.name)||
+                (r.name==source.name||!source.delim.is_empty()&&r.name.starts_with(&prefix))
+                    &&!plan.iter().any(|(old,_)|old.name==r.name)
+        })||plan.iter().any(|(old,_)|!before.iter().any(|r|r.name==old.name)){
+            return Err(mailbox_error(ProviderError::Unsupported));
+        }
+        let attempt=owner.begin(Kind::Move).map_err(mailbox_error)?;
+        if let Err(e)=owner.provider.rename_folder(&source.name,&dest.full){
+            return Err(mailbox_error(owner.failed(attempt,e,false)));
+        }
+        let result=(||->Result<_,ProviderError>{
+            let after=owner.provider.list_folders()?;
+            for (old,path) in &plan{
+                if after.iter().any(|r|r.name==old.name)||
+                    !after.iter().any(|r|r.name==*path&&r.no_select==old.no_select){return Err(ProviderError::Uncertain);}
+                if !old.no_select{owner.provider.check_folder(path,old.epoch)?;}
+            }
+            if !owner.provider.ready(){return Err(ProviderError::Uncertain);}
+            m::renamed(&mut owner.index,&source,&dest,&plan,clock())
+        })();
+        match result{
+            Ok(states)=>{let _=owner.events.committed(&states);let _=owner.finish(attempt);Ok(())},
+            Err(_)=>Err(mailbox_error(owner.failed(attempt,ProviderError::Uncertain,true))),
+        }
+    }
+    fn delete_confirmed(&mut self,id:&str)->Result<(),crate::protocol::mailbox_set::MailboxFailure>{
+        crate::protocol::mailbox_index::MailboxProvider::delete_with_policy(self,id,false)
+    }
+    fn delete_with_policy(&mut self,id:&str,remove_messages:bool)->Result<(),crate::protocol::mailbox_set::MailboxFailure>{
+        use super::native_mailboxes as m;
+        let mut owner=self.owner().map_err(mailbox_error)?;
+        owner.unblocked().map_err(mailbox_error)?;
+        let row=m::get(&owner.index,id).map_err(mailbox_error)?;
+        let links=m::deletable(&owner.index,&row).map_err(mailbox_error)?;
+        if !remove_messages&&!links.is_empty(){return Err(mailbox_error(ProviderError::Rejected));}
+        let before=owner.provider.list_folders().map_err(mailbox_error)?;
+        let prefix=format!("{}{}",row.name,row.delim);
+        if !row.delim.is_empty()&&before.iter().any(|r|r.name.starts_with(&prefix))||
+            !before.iter().any(|r|r.name==row.name&&r.no_select==row.no_select){
+            return Err(mailbox_error(ProviderError::Rejected));
+        }
+        if !row.no_select{
+            let (point,uids)=owner.provider.uid_inventory(&row.name).map_err(mailbox_error)?;
+            if point.uid_validity!=row.epoch||uids.iter().copied().ne(links.keys().copied()){
+                return Err(mailbox_error(ProviderError::Rejected));
+            }
+        }else if !links.is_empty(){return Err(mailbox_error(ProviderError::Protocol));}
+        let attempt=owner.begin(Kind::Destroy).map_err(mailbox_error)?;
+        if let Err(e)=owner.provider.delete_folder(&row.name){return Err(mailbox_error(owner.failed(attempt,e,false)));}
+        let result=(||->Result<_,ProviderError>{
+            let after=owner.provider.list_folders()?;
+            if after.iter().any(|r|r.name==row.name)||!owner.provider.ready(){return Err(ProviderError::Uncertain);}
+            // An entirely empty list is not proof of a deletion; another
+            // preexisting sentinel folder must still be visible.
+            if !before.iter().filter(|r|r.name!=row.name).any(|old|after.iter().any(|r|r.name==old.name)){
+                return Err(ProviderError::Uncertain);
+            }
+            m::deleted(&mut owner.index,&row,&links,clock())
+        })();
+        match result{
+            Ok(states)=>{let _=owner.events.committed(&states);let _=owner.finish(attempt);Ok(())},
+            Err(_)=>Err(mailbox_error(owner.failed(attempt,ProviderError::Uncertain,true))),
+        }
+    }
+}
+
+impl crate::protocol::cached_mail::CacheFallback for NativePorts{
+    fn fetch_section(&self,email:&str,section:&str,limit:usize)->Result<Vec<u8>,crate::uploads::UploadError>{
+        use crate::uploads::UploadError as U;
+        let mut owner=self.owner().map_err(|_|U::Storage)?;
+        let (_,folder,uid)=located(&owner.index,email).map_err(|e|match e{
+            ProviderError::Account=>U::NotFound,_=>U::Storage,
+        })?;
+        owner.provider.fetch_section_bounded(&folder.name,folder.epoch,uid,section,limit).map_err(|e|match e{
+            ProviderError::Rejected=>U::NotFound,_=>U::Storage,
+        })
     }
 }

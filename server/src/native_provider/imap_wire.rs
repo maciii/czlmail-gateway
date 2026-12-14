@@ -87,7 +87,7 @@ impl<T:Read+Write> Wire<T>{
         line.extend_from_slice(b"\r\n");
         self.write(&line,effect)
     }
-    fn finish(&mut self,tag:&str,effect:Effect,literals:bool)->Result<(Vec<Reply>,Vec<u8>),Error>{
+    fn finish(&mut self,tag:&str,effect:Effect,literals:bool,limit:usize)->Result<(Vec<Reply>,Vec<u8>),Error>{
         let mut output=Vec::new();
         let mut received=0usize;
         for _ in 0..MAX_RESPONSES{
@@ -105,7 +105,7 @@ impl<T:Read+Write> Wire<T>{
                 return Err(effect.transport());
             }
             if let Some(n)=literal_len(&row){
-                if !literals||output.iter().any(|item|matches!(item,Reply::Literal(..))){return Err(Error::Protocol);}
+                if !literals||n>limit||output.iter().any(|item|matches!(item,Reply::Literal(..))){return Err(Error::Protocol);}
                 let data=self.body(n,effect)?;
                 let end=self.row(effect)?;
                 if !end.ends_with(b")")||literal_len(&end).is_some(){return Err(Error::Protocol);}
@@ -119,7 +119,12 @@ impl<T:Read+Write> Wire<T>{
     fn run(&mut self,arg:&[u8],effect:Effect,lits:bool)->Result<(Vec<Reply>,Vec<u8>),Error>{
         let tag=self.tag()?;
         self.start(&tag,arg,effect)?;
-        self.finish(&tag,effect,lits)
+        self.finish(&tag,effect,lits,MAX_LITERAL)
+    }
+    fn run_bounded(&mut self,arg:&[u8],limit:usize)->Result<(Vec<Reply>,Vec<u8>),Error>{
+        let tag=self.tag()?;
+        self.start(&tag,arg,Effect::ReadOnly)?;
+        self.finish(&tag,Effect::ReadOnly,true,limit)
     }
     fn lines(&mut self,command:&str)->Result<Vec<Vec<u8>>,Error>{
         self.run(command.as_bytes(),Effect::ReadOnly,false).map(|(rows,_)|
@@ -222,6 +227,7 @@ pub(crate) struct RemoteFolder{
 }
 pub(crate) struct RemoteMessage{
     pub raw:Vec<u8>,pub received:chrono::DateTime<chrono::Utc>,pub upstream_id:String,pub upstream_thread:String,
+    pub layout:String,pub attachment:Option<bool>,
 }
 fn list_token(text:&str)->Result<(String,&str),Error>{
     let input=text.trim_start();
@@ -274,6 +280,15 @@ fn metadata_id(text:&str,item:&str,prefix:&str)->String{
 }
 
 pub struct ImapSession{wire:Wire<Pipe>,caps:BTreeSet<String>,selected:Option<SelectPoint>}
+fn literal_matches(data:&std::collections::BTreeMap<String,super::mime_shape::Value>,key:&str,size:usize)->bool{
+    data.get(key).and_then(|v|v.string().strip_prefix('{')).and_then(|t|t.strip_suffix('}'))
+        .and_then(|t|t.parse::<usize>().ok())==Some(size)
+}
+fn stable_value(value:Option<&super::mime_shape::Value>,prefix:&str)->String{
+    let raw=value.map(super::mime_shape::Value::identifier).unwrap_or_default();
+    if raw.is_empty()||raw.len()>128||raw.chars().any(|c|c.is_control()||c.is_whitespace()){String::new()}
+    else{format!("{prefix}{raw}")}
+}
 impl ImapSession{
     pub(crate) fn connect(endpoint:&Endpoint)->Result<Self,Error>{
         let mut wire=Wire::new(Pipe::connect(endpoint)?);
@@ -298,6 +313,27 @@ impl ImapSession{
         Ok(Self{wire,caps,selected:None})
     }
 
+    pub(crate) fn create_folder(&mut self,name:&str)->Result<(),Error>{
+        self.wire.mutation(&format!("CREATE {}",folder(name)?))?;
+        // Deliberate: after CREATE any subsequent uncertain subscribe must
+        // leave the global write intent in place. A tagged NO is harmless.
+        match self.wire.mutation(&format!("SUBSCRIBE {}",folder(name)?)){
+            Ok(_)|Err(Error::Rejected)=>Ok(()),Err(_)=>Err(Error::Uncertain),
+        }
+    }
+    pub(crate) fn rename_folder(&mut self,from:&str,to:&str)->Result<(),Error>{
+        self.wire.mutation(&format!("RENAME {} {}",folder(from)?,folder(to)?))?;
+        match self.wire.mutation(&format!("SUBSCRIBE {}",folder(to)?)){
+            Ok(_)|Err(Error::Rejected)=>Ok(()),Err(_)=>Err(Error::Uncertain),
+        }
+    }
+    pub(crate) fn delete_folder(&mut self,name:&str)->Result<(),Error>{
+        // Only a clean non-selected connection may delete. Never CLOSE an
+        // unrelated selected folder, which could expunge other messages.
+        if self.selected.is_some(){return Err(Error::Protocol);}
+        self.wire.mutation(&format!("DELETE {}",folder(name)?)).map(|_|())
+    }
+
     pub(crate) fn list_folders(&mut self)->Result<Vec<RemoteFolder>,Error>{
         let mut output=Vec::new();
         for line in self.wire.lines("LIST \"\" \"*\"")?{
@@ -316,7 +352,7 @@ impl ImapSession{
             let (wire_name,rest)=list_token(tail)?;
             if !rest.trim().is_empty(){return Err(Error::Protocol);}
             let name=from_utf7(&wire_name)?;
-            let no_select=attributes.iter().any(|a|a.eq_ignore_ascii_case("\\Noselect"));
+            let no_select=attributes.iter().any(|a|a.eq_ignore_ascii_case("\\Noselect")||a.eq_ignore_ascii_case("\\NonExistent"));
             output.push(RemoteFolder{name,delimiter,attributes,no_select});
             if output.len()>4096{return Err(Error::Unsupported);}
         }
@@ -325,39 +361,42 @@ impl ImapSession{
     }
     pub(crate) fn fetch_record(&mut self,uid:u32)->Result<RemoteMessage,Error>{
         if self.selected.is_none()||uid==0{return Err(Error::Protocol);}
+        match self.fetch_record_kind(uid,true){
+            Ok(record)=>Ok(record),
+            Err(Error::Rejected)=>self.fetch_record_kind(uid,false),
+            Err(e)=>Err(e),
+        }
+    }
+    fn fetch_record_kind(&mut self,uid:u32,body_layout:bool)->Result<RemoteMessage,Error>{
+        use super::mime_shape::{fields,stored_layout,Value};
         let id_fields=if self.caps.contains("OBJECTID"){" EMAILID THREADID"}else if self.caps.contains("X-GUID"){" X-GUID"}else{""};
-        let cmd=format!("UID FETCH {uid} (UID INTERNALDATE RFC822.SIZE{id_fields} BODY.PEEK[])");
+        let want_layout=if body_layout{" BODYSTRUCTURE"}else{""};
+        let cmd=format!("UID FETCH {uid} (UID INTERNALDATE RFC822.SIZE{id_fields}{want_layout} BODY.PEEK[])");
         let (records,_)=self.wire.run(cmd.as_bytes(),Effect::ReadOnly,true)?;
         for row in records{
             let Reply::Literal(head,raw)=row else{continue;};
-            let text=std::str::from_utf8(&head).map_err(|_|Error::Protocol)?;
-            if code_number::<u32>(text,"UID ")!=Some(uid){continue;}
-            let name="INTERNALDATE \"";
-            let upper=text.to_ascii_uppercase();
-            let when=&text[upper.find(name).ok_or(Error::Protocol)?+name.len()..];
-            let when=when.split_once('"').ok_or(Error::Protocol)?.0.trim();
+            let data=fields(&head).ok_or(Error::Protocol)?;
+            if data.get("UID").and_then(Value::num::<u32>)!=Some(uid)||!literal_matches(&data,"BODY[]",raw.len()){
+                continue;
+            }
+            let when=data.get("INTERNALDATE").map(Value::string).ok_or(Error::Protocol)?.trim();
             let time=chrono::DateTime::parse_from_str(when,"%d-%b-%Y %H:%M:%S %z")
                 .or_else(|_|chrono::DateTime::parse_from_str(when,"%e-%b-%Y %H:%M:%S %z"))
                 .map_err(|_|Error::Protocol)?.to_utc();
-            let mut key=metadata_id(text,"EMAILID (","oid:");
-            if key.is_empty() {
-                let upper=text.to_ascii_uppercase();
-                if let Some(at)=upper.find("X-GUID "){
-                    let start=&text[at+7..];
-                    let value=start.split(|c:char|c.is_ascii_whitespace()||c==')').next().unwrap_or("");
-                    if !value.is_empty()&&value.len()<=128&&value.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'-'){
-                        key=format!("guid:{value}");
-                    }
-                }
-            }
-            let thread=metadata_id(text,"THREADID (","oid:");
-            if code_number::<usize>(text,"RFC822.SIZE ").is_some_and(|declared|declared!=raw.len()){
+            let mut key=stable_value(data.get("EMAILID"),"oid:");
+            if key.is_empty(){key=stable_value(data.get("X-GUID"),"guid:");}
+            let thread=stable_value(data.get("THREADID"),"oid:");
+            if data.get("RFC822.SIZE").and_then(Value::num::<usize>).is_some_and(|declared|declared!=raw.len()){
                 return Err(Error::Protocol);
             }
-            return Ok(RemoteMessage{raw,received:time,upstream_id:key,upstream_thread:thread});
+            let (layout,attachment)=match data.get("BODYSTRUCTURE").and_then(stored_layout){
+                Some((layout,has))=>(layout,Some(has)),None=>(String::new(),None),
+            };
+            return Ok(RemoteMessage{raw,received:time,upstream_id:key,upstream_thread:thread,layout,attachment});
         }
         Err(Error::Rejected)
     }
+
 
     pub fn examine(&mut self,name:&str)->Result<SelectPoint,Error>{self.select(name,true)}
     pub fn select(&mut self,name:&str,read_only:bool)->Result<SelectPoint,Error>{
@@ -431,18 +470,28 @@ impl ImapSession{
         Ok(found)
     }
     pub fn fetch_raw(&mut self,uid:u32)->Result<Vec<u8>,Error>{
-        if self.selected.is_none()||uid==0{return Err(Error::Protocol);}
-        let (rows,_)=self.wire.run(format!("UID FETCH {uid} (UID BODY.PEEK[])").as_bytes(),Effect::ReadOnly,true)?;
+        self.fetch_section(uid,"",MAX_LITERAL)
+    }
+    pub(crate) fn fetch_section(&mut self,uid:u32,section:&str,limit:usize)->Result<Vec<u8>,Error>{
+        use super::mime_shape::{fields,Value};
+        if self.selected.is_none()||uid==0||section.len()>72||limit>MAX_LITERAL||
+            !section.is_empty()&&section.split('.').any(|n|n.is_empty()||!n.bytes().all(|b|b.is_ascii_digit())||
+                n.parse::<u32>().ok().is_none_or(|n|n==0)){
+            return Err(Error::Protocol);
+        }
+        let request=format!("UID FETCH {uid} (UID BODY.PEEK[{section}])");
+        let (rows,_)=self.wire.run_bounded(request.as_bytes(),limit)?;
+        let expected=format!("BODY[{section}]");
         for row in rows{
             let Reply::Literal(head,bytes)=row else{continue;};
-            let text=std::str::from_utf8(&head).map_err(|_|Error::Protocol)?;
-            // Never treat a different message's unsolicited FETCH as data.
-            if code_number::<u32>(text,"UID ")==Some(uid)&&text.to_ascii_uppercase().contains("BODY[]"){
+            let data=fields(&head).ok_or(Error::Protocol)?;
+            if data.get("UID").and_then(Value::num::<u32>)==Some(uid)&&literal_matches(&data,&expected,bytes.len()){
                 return Ok(bytes);
             }
         }
         Err(Error::Rejected)
     }
+
     pub fn append(&mut self,name:&str,bytes:&[u8],flags:&BTreeSet<String>,date:&str)->Result<AppendAck,Error>{
         if bytes.len()>MAX_LITERAL||date.len()>32||!date.bytes().all(|b|
             b.is_ascii_alphanumeric()||b" -:+".contains(&b)){return Err(Error::Protocol);}
@@ -464,7 +513,7 @@ impl ImapSession{
         if !go{return Err(Error::Protocol);}
         self.wire.write(bytes,Effect::Changes)?;
         self.wire.write(b"\r\n",Effect::Changes)?;
-        let (_,done)=self.wire.finish(&tag,Effect::Changes,false).map_err(|e|match e{
+        let (_,done)=self.wire.finish(&tag,Effect::Changes,false,0).map_err(|e|match e{
             Error::Protocol|Error::Transport=>Error::Uncertain,other=>other})?;
         let upper=std::str::from_utf8(&done).map_err(|_|Error::Uncertain)?.to_ascii_uppercase();
         if let Some((_,tail))=upper.split_once("[APPENDUID "){

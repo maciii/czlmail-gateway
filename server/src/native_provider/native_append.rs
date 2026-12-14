@@ -214,13 +214,15 @@ pub(crate) struct Appended{
 pub(crate) enum StoreMode{Append,Initial}
 pub(crate) struct Incoming{
     pub upstream:String,pub thread:String,pub modseq:u64,pub mode:StoreMode,
+    pub body_structure:String,pub attachment:Option<bool>,
 }
 pub(crate) fn store(
-    index:&mut Connection,box_id:&str,epoch:u32,uid:u32,flags:&BTreeSet<String>,raw:&[u8],
-    received:DateTime<Utc>,now:DateTime<Utc>,
+    index:&mut Connection,box_id:&str,epoch:u32,uid:u32,flags:&BTreeSet<String>,remote:super::imap_wire::RemoteMessage,
+    now:DateTime<Utc>,
 )->Result<Appended,StoreError>{
-    store_in(index,box_id,epoch,uid,flags,raw,received,now,
-        Incoming{upstream:String::new(),thread:String::new(),modseq:0,mode:StoreMode::Append})
+    store_in(index,box_id,epoch,uid,flags,&remote.raw,remote.received,now,
+        Incoming{upstream:remote.upstream_id,thread:remote.upstream_thread,modseq:0,mode:StoreMode::Append,
+            body_structure:remote.layout,attachment:remote.attachment})
 }
 pub(crate) fn store_in(
     index:&mut Connection,box_id:&str,epoch:u32,uid:u32,flags:&BTreeSet<String>,raw:&[u8],received:DateTime<Utc>,
@@ -270,13 +272,13 @@ pub(super) fn store_owned(
     let words=serde_json::to_string(&flags.iter().map(|s|(s,true)).collect::<BTreeMap<_,_>>()).map_err(|_|StoreError)?;
     tx.execute("INSERT INTO emails(id,thread_id,upstream_id,upstream_thread_id,message_id,in_reply_to,refs,subject,from_addr,sender,reply_to,to_addr,
         cc,bcc,sent_at,received_at,size,preview,has_attachment,keywords,seen,flagged,draft,answered,body_structure,
-        orphaned_from,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'','',?)",
+        orphaned_from,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'',?)",
         params![eid,tid,incoming.upstream,incoming.thread,message.message_id,json!(message.in_reply_to).to_string(),json!(message.refs).to_string(),
         message.subject,json!(message.from_addr).to_string(),json!(message.sender_addr).to_string(),
         json!(message.reply_to).to_string(),json!(message.to).to_string(),json!(message.cc).to_string(),
         json!(message.bcc).to_string(),message.sent.map(stamp),stamp(received),raw.len() as i64,
-        message.preview,message.attachment,words,flags.contains("$seen"),flags.contains("$flagged"),
-        flags.contains("$draft"),flags.contains("$answered"),at]).map_err(db)?;
+        message.preview,incoming.attachment.unwrap_or(message.attachment),words,flags.contains("$seen"),flags.contains("$flagged"),
+        flags.contains("$draft"),flags.contains("$answered"),incoming.body_structure,at]).map_err(db)?;
     tx.execute("INSERT INTO memberships(mailbox_id,uid,email_id,mod_seq) VALUES(?,?,?,?)",params![box_id,uid,eid,incoming.modseq]).map_err(db)?;
     for reference in refs{
         tx.execute("INSERT OR IGNORE INTO email_refs(message_id,email_id) VALUES(?,?)",params![reference,eid]).map_err(db)?;

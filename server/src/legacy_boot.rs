@@ -279,6 +279,21 @@ impl<A: Authenticator> ExistingGateway<A> {
         import.bind_cache(source).map_err(|_|BootError::Application)
     }
 
+    #[cfg(feature="provider-source")]
+    pub(crate) fn install_native_cached_values(&mut self,account:&str,lease:&crate::protocol::RunnerLease,
+        source:crate::native_provider::NativePorts)->Result<(),BootError>{
+        if !self.application.account_runner(account,lease){return Err(BootError::Application);}
+        let path=self.snapshot.path.clone();
+        let reader=crate::protocol::cached_mail::OwnedRead::bound(path,account.into(),lease.clone())
+            .with_fallback(std::sync::Arc::new(source));
+        self.application.mount_detached_cached_values(account.into(),reader);
+        Ok(())
+    }
+    #[cfg(feature="provider-source")]
+    pub(crate) fn route_detached_native_mail(&self,req:Request<Vec<u8>>,lease:&crate::protocol::RunnerLease,
+        now:chrono::DateTime<chrono::Utc>,source:&crate::native_provider::NativePorts)->Option<Response<Vec<u8>>>{
+        self.application.route_account_cache(req,&self.snapshot.path,lease,now,Some(source))
+    }
     pub(crate) fn install_detached_cached_values(&mut self,account:&str,lease:&crate::protocol::RunnerLease)
         ->Result<(),BootError>{
         if !self.application.account_runner(account,lease){return Err(BootError::Application);}
