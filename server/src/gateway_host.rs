@@ -131,6 +131,24 @@ impl<A:Authenticator> DetachedHost<A>{
         Ok(())
     }
 
+    #[cfg(feature="provider-source")]
+    pub(crate) fn may_provision_provider_index(&self,user:&str,account:&str,lease:&RunnerLease)->bool{
+        !self.quiescing&&self.gateway.application_ref().runner_matches_user(account,user,lease)
+    }
+    #[cfg(feature="provider-source")]
+    pub(crate) fn owned_provider_context(&self,user:&str,account:&str,lease:&RunnerLease)
+        ->Result<(rusqlite::Connection,ScopedEventEmitter),crate::native_provider::ProviderError>{
+        use crate::native_provider::ProviderError;
+        if self.quiescing||!self.gateway.application_ref().runner_matches_user(account,user,lease){
+            return Err(ProviderError::Account);
+        }
+        let mut db=self.gateway.own_folder_sync_db(account,lease).map_err(|_|ProviderError::Account)?;
+        db.busy_timeout(Duration::from_secs(5)).map_err(|_|ProviderError::Protocol)?;
+        let events=self.gateway.application_ref().detached_emitter(account,lease,&self.events)
+            .map_err(|_|ProviderError::Account)?;
+        Ok((db,events))
+    }
+
     pub fn install_admin_reads(&mut self,port:impl crate::protocol::AdminSessionPort+'static)->Result<(),HostError>{
         if self.quiescing{return Err(HostError::Draining);}
         self.gateway.application().install_detached_admin_reads(port);

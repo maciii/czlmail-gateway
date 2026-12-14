@@ -28,6 +28,9 @@ pub mod go_keyring;
 #[cfg(feature = "legacy-keyring")]
 pub mod runtime_boot;
 
+#[cfg(feature = "provider-source")]
+pub mod native_provider;
+
 #[cfg(feature = "offline-protocol")]
 pub mod legacy_rotation;
 

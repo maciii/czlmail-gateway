@@ -170,7 +170,7 @@ fn commit_bound_keywords(
 }
 
 
-pub(super) fn apply(
+pub(crate) fn apply(
     tx: &Transaction<'_>,
     mailbox: &str,
     uid: u32,

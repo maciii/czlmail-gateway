@@ -1,0 +1,157 @@
+//! Concrete TLS IMAP and SMTP account provider. Construction is bound to an
+//! existing active Rust lease, matching Go catalogue owner, and an explicit
+//! launch permit. The candidate CLI does not start any providers.
+mod provider_policy;
+mod tls_provider;
+mod imap_wire;
+mod smtp_wire;
+mod native_append;
+mod initial_index;
+mod provider_adapters;
+pub use provider_adapters::{InitialResult,NativePorts,NativeSyncError};
+
+pub use provider_policy::ProviderError;
+pub use imap_wire::{AppendAck,SelectPoint};
+use provider_policy::{ImapProfile,ProviderPermit};
+use crate::{go_keyring::LegacyKeyring,mailindex::folder_sync::{Observation,ObservedFlag,SyncPoint},protocol::RunnerLease};
+use rusqlite::Connection;
+use std::collections::BTreeSet;
+
+pub struct NativeAccount{
+    profile:ImapProfile,
+    lease:RunnerLease,
+    imap:Option<imap_wire::ImapSession>,
+    write_uncertain:Option<Fence>,
+}
+#[derive(Clone,Copy,PartialEq,Eq)]
+enum Fence{Keywords,General}
+impl NativeAccount{
+    pub(crate) fn own(
+        catalogue:&Connection,ring:&LegacyKeyring,user:&str,account:&str,lease:&RunnerLease,explicit:bool,
+    )->Result<Self,ProviderError>{
+        let permit=ProviderPermit::own(catalogue,explicit,user,account)?;
+        let profile=provider_policy::imap_profile(catalogue,ring,&permit)?;
+        Ok(Self{profile,lease:lease.clone(),imap:None,write_uncertain:None})
+    }
+    pub fn ready(&self)->bool{self.lease.live()}
+    pub fn writes_blocked(&self)->bool{self.write_uncertain.is_some()||!self.lease.live()}
+    fn read_session(&mut self)->Result<&mut imap_wire::ImapSession,ProviderError>{
+        if !self.lease.live(){return Err(ProviderError::Account);}
+        if self.imap.is_none(){self.imap=Some(imap_wire::ImapSession::connect(&self.profile.imap)?);}
+        self.imap.as_mut().ok_or(ProviderError::Transport)
+    }
+
+    pub(crate) fn list_folders(&mut self)->Result<Vec<imap_wire::RemoteFolder>,ProviderError>{
+        self.read_session()?.list_folders()
+    }
+    pub(crate) fn uid_inventory(&mut self,folder:&str)->Result<(SelectPoint,BTreeSet<u32>),ProviderError>{
+        let session=self.read_session()?;
+        let selected=session.examine(folder)?;
+        Ok((selected,session.uids()?))
+    }
+    pub(crate) fn initial_observation(&mut self,folder:&str)->Result<(
+        SelectPoint,BTreeSet<u32>,std::collections::BTreeMap<u32,imap_wire::Observed>),ProviderError>{
+        let session=self.read_session()?;
+        let point=session.examine(folder)?;
+        let visible=session.uids()?;
+        let mut flags=std::collections::BTreeMap::new();
+        for seen in session.observe_flags()?{
+            if flags.insert(seen.uid,seen).is_some(){return Err(ProviderError::Protocol);}
+        }
+        if visible.iter().copied().ne(flags.keys().copied()){return Err(ProviderError::Protocol);}
+        Ok((point,visible,flags))
+    }
+    pub(crate) fn fetch_initial(&mut self,folder:&str,epoch:u32,uid:u32)->Result<imap_wire::RemoteMessage,ProviderError>{
+        let session=self.read_session()?;
+        if session.examine(folder)?.uid_validity!=epoch{return Err(ProviderError::Protocol);}
+        session.fetch_record(uid)
+    }
+
+    pub fn close(&mut self){self.imap=None;}
+    /// A bounded, read-only physical folder observation for the Go index
+    /// owner. The consumer commits only through its earlier read baseline.
+    pub fn observe(&mut self,folder:&str)->Result<Observation,ProviderError>{
+        let session=self.read_session()?;
+        let point=session.examine(folder)?;
+        let present=session.uids()?;
+        let flags=session.observe_flags()?.into_iter().map(|f|
+            ObservedFlag{uid:f.uid,modseq:f.modseq,words:Some(f.flags)}).collect();
+        Ok(Observation::Full{point:SyncPoint{uid_validity:point.uid_validity,next_uid:point.uid_next,
+            highest_modseq:point.highest_modseq,messages:point.exists},present,flags})
+    }
+    /// Read bytes only after a matching immutable mailbox UID epoch was
+    /// re-observed. A stale Go binding never reads a new message at that UID.
+    pub fn fetch_known(&mut self,mailbox:&str,epoch:u32,uid:u32)->Result<Vec<u8>,ProviderError>{
+        let session=self.read_session()?;
+        let current=session.examine(mailbox)?;
+        if current.uid_validity!=epoch{return Err(ProviderError::Protocol);}
+        session.fetch_raw(uid)
+    }
+    pub(crate) fn append(&mut self,mailbox:&str,bytes:&[u8],keywords:&BTreeSet<String>,received:&str)
+        ->Result<AppendAck,ProviderError>{
+        if self.writes_blocked(){return Err(ProviderError::Uncertain);}
+        let result=self.read_session()?.append(mailbox,bytes,keywords,received);
+        self.remember(result)
+    }
+    pub(crate) fn check_folder(&mut self,name:&str,epoch:u32)->Result<(),ProviderError>{
+        let p=self.read_session()?.examine(name)?;
+        if epoch==0||p.uid_validity!=epoch{return Err(ProviderError::Protocol);}
+        Ok(())
+    }
+    pub(crate) fn observe_one(&mut self,folder:&str,epoch:u32,uid:u32)->Result<imap_wire::Observed,ProviderError>{
+        let session=self.read_session()?;
+        if session.examine(folder)?.uid_validity!=epoch{return Err(ProviderError::Protocol);}
+        session.observe_uid(uid)
+    }
+    pub(crate) fn delta_keywords(&mut self,mailbox:&str,epoch:u32,uid:u32,mode:crate::protocol::keyword_writer::StoreMode,
+        words:&BTreeSet<String>,
+    )->Result<(),ProviderError>{
+        if self.writes_blocked(){return Err(ProviderError::Uncertain);}
+        let session=self.read_session()?;
+        if session.select(mailbox,false)?.uid_validity!=epoch{return Err(ProviderError::Protocol);}
+        let adding=mode==crate::protocol::keyword_writer::StoreMode::Add;
+        let result=session.delta_keywords(epoch,uid,adding,words);
+        let integrity=if matches!(&result,Err(ProviderError::Uncertain)){Some(Fence::Keywords)}else{None};
+        if let Some(fence)=integrity{self.write_uncertain=Some(fence);self.imap=None;}
+        result
+    }
+
+    pub(crate) fn replace_keywords(&mut self,mailbox:&str,epoch:u32,uid:u32,flags:&BTreeSet<String>)
+        ->Result<(),ProviderError>{
+        if self.writes_blocked(){return Err(ProviderError::Uncertain);}
+        let session=self.read_session()?;
+        if session.select(mailbox,false)?.uid_validity!=epoch{return Err(ProviderError::Protocol);}
+        let result=session.replace_keywords(epoch,uid,flags);
+        self.remember(result)
+    }
+    pub(crate) fn move_uid(&mut self,mailbox:&str,epoch:u32,uid:u32,to:&str)->Result<(),ProviderError>{
+        if self.writes_blocked(){return Err(ProviderError::Uncertain);}
+        let session=self.read_session()?;
+        if session.select(mailbox,false)?.uid_validity!=epoch{return Err(ProviderError::Protocol);}
+        let result=session.move_uid(epoch,uid,to);
+        self.remember(result)
+    }
+    pub(crate) fn remove_uid(&mut self,mailbox:&str,epoch:u32,uid:u32)->Result<(),ProviderError>{
+        if self.writes_blocked(){return Err(ProviderError::Uncertain);}
+        let session=self.read_session()?;
+        if session.select(mailbox,false)?.uid_validity!=epoch{return Err(ProviderError::Protocol);}
+        let result=session.remove_uid(epoch,uid);
+        self.remember(result)
+    }
+    pub(crate) fn send(&mut self,from:&str,to:&[String],body:&[u8])->Result<(),ProviderError>{
+        if self.writes_blocked(){return Err(ProviderError::Uncertain);}
+        let endpoint=self.profile.smtp.as_ref().ok_or(ProviderError::Unsupported)?;
+        let result=smtp_wire::deliver(endpoint,from,to,body);
+        self.remember(result)
+    }
+    pub(crate) fn require_reconcile(&mut self){self.write_uncertain=Some(Fence::General);}
+    pub(crate) fn require_keyword_reconciliation(&mut self){if self.write_uncertain.is_none(){self.write_uncertain=Some(Fence::Keywords);}}
+    pub(crate) fn keywords_reconciled(&mut self){if self.write_uncertain==Some(Fence::Keywords){self.write_uncertain=None;}}
+    fn remember<T>(&mut self,result:Result<T,ProviderError>)->Result<T,ProviderError>{
+        if matches!(&result,Err(ProviderError::Uncertain)){
+            self.write_uncertain=Some(Fence::General);
+            self.imap=None;
+        }
+        result
+    }
+}

@@ -20,7 +20,7 @@ pub struct RunnerLease {
     token: Arc<AtomicBool>,
 }
 impl RunnerLease {
-    pub(super) fn live(&self) -> bool { self.token.load(Ordering::Acquire) }
+    pub(crate) fn live(&self) -> bool { self.token.load(Ordering::Acquire) }
 }
 
 struct Run {

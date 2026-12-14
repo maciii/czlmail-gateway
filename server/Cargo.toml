@@ -11,12 +11,15 @@ path = "src/bin/gateway-rust-candidate.rs"
 required-features = ["candidate-cli"]
 
 [features]
+provider-source = ["legacy-keyring","dep:rustls","dep:webpki-roots"]
 candidate-cli = ["socket-host","legacy-keyring","dep:ctrlc"]
 socket-host = ["offline-protocol"]
 legacy-keyring = ["offline-protocol","dep:ring","dep:base64","dep:zeroize"]
 offline-protocol = ["dep:http","dep:serde","dep:sha2","dep:chrono","dep:argon2","dep:headers"]
 
 [dependencies]
+rustls = { version = "=0.23.35", default-features = false, features = ["std","ring","tls12"], optional = true }
+webpki-roots = { version = "=1.0.4", optional = true }
 ctrlc = { version = "=3.4.7", features = ["termination"], optional = true }
 ring = { version = "=0.17.14", optional = true }
 base64 = { version = "=0.22.1", optional = true }

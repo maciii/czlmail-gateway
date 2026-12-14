@@ -25,6 +25,7 @@ pub trait AccountKeywordProvider {
     ) -> Result<(), Error>;
     fn fetch(&mut self, placement: &Placement) -> Result<ObservedKeywords, Error>;
     fn queue_reconciliation(&mut self, placement: &Placement);
+    fn reconciliation_committed(&mut self){}
     /// A notification sink may throw away deliveries; it must never roll back
     /// or retry the now-committed SQLite/provider change.
     fn on_index_commit(&mut self, _states: &BTreeMap<&'static str, String>) {}
@@ -140,6 +141,7 @@ impl<P: AccountKeywordProvider> KeywordRecoveryBackend for OwnedKeywordIndex<P> 
         Ok(match result {
             ObservationCommit::Applied(states) => {
                 if let Some(states) = states.as_ref() { self.provider.on_index_commit(states); }
+                self.provider.reconciliation_committed();
                 RepairCommit::Current
             }
             ObservationCommit::Obsolete => RepairCommit::Obsolete,

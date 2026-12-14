@@ -66,6 +66,28 @@ impl PreparedRuntime{
     pub fn issue_setup(&self,now:DateTime<Utc>)->Result<Option<zeroize::Zeroizing<String>>,RuntimeError>{
         self.accounts.issue_setup(now).map_err(|_|BootError::Application.into())
     }
+    /// Construct an explicitly approved normal IMAP/SMTP provider from the
+    /// old catalogue, without starting any network operation on construction.
+    #[cfg(feature="provider-source")]
+    pub fn create_native_index(&mut self,explicit:bool,user:&str,account:&str,lease:&crate::protocol::RunnerLease,
+        when:DateTime<Utc>,
+    )->Result<(),RuntimeError>{
+        if !explicit{return Err(RuntimeError::Disabled);}
+        if !self.host.may_provision_provider_index(user,account,lease){return Err(BootError::Application.into());}
+        self.lease.create_account_index(account,when)?;
+        Ok(())
+    }
+    #[cfg(feature="provider-source")]
+    pub fn prepare_native_ports(&self,explicit:bool,user:&str,account:&str,lease:&crate::protocol::RunnerLease)
+        ->Result<crate::native_provider::NativePorts,crate::native_provider::ProviderError>{
+        use crate::native_provider::{NativeAccount,NativePorts,ProviderError};
+        if !explicit{return Err(ProviderError::Disabled);}
+        let (index,events)=self.host.owned_provider_context(user,account,lease)?;
+        let catalogue=self.lease.open_main().map_err(|_|ProviderError::Account)?;
+        let provider=NativeAccount::own(&catalogue,&self.ring,user,account,lease,explicit)?;
+        Ok(NativePorts::new(account.into(),index,provider,events))
+    }
+
     pub fn claim_uploads<S:crate::protocol::blob_routes::UploadIdentitySource>(
         &self,source:S,
     )->Result<crate::protocol::blob_routes::DetachedBlobs<S>,RuntimeError>{
