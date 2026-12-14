@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 
-use super::gmail::{GmailEntry, classify_gmail};
+use super::gmail_labels::{GmailEntry, classify_gmail};
 use super::roles::{assign_roles, no_select, parent_name, sort_order};
 use super::sync_folder::FolderDelta;
 use super::sync_import::OrphanMatcher;

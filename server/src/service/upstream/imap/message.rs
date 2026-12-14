@@ -6,7 +6,7 @@ use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STAN
 use base64::engine::{DecodePaddingMode, general_purpose};
 use chrono::{DateTime, Utc};
 
-use super::gmail::msg_keywords;
+use super::gmail_labels::msg_keywords;
 use crate::pkg::imapc;
 use crate::service::mailindex::{self, IndexEmail};
 
