@@ -61,10 +61,10 @@ fn expect(r:Reply,possible:&[u16])->Result<Reply,Error>{
 fn advert(r:&Reply,feature:&str)->bool{
     r.lines.iter().any(|s|s.split_ascii_whitespace().next().is_some_and(|a|a.eq_ignore_ascii_case(feature)))
 }
-fn allows_plain(r:&Reply)->bool{
+fn allows_auth(r:&Reply,mechanism:&str)->bool{
     r.lines.iter().any(|s|{
         let mut words=s.split_ascii_whitespace();
-        words.next().is_some_and(|a|a.eq_ignore_ascii_case("AUTH"))&&words.any(|a|a.eq_ignore_ascii_case("PLAIN"))
+        words.next().is_some_and(|a|a.eq_ignore_ascii_case("AUTH"))&&words.any(|a|a.eq_ignore_ascii_case(mechanism))
     })
 }
 fn addr(s:&str)->bool{
@@ -110,7 +110,7 @@ fn data<T:Read+Write>(smtp:&mut Smtp<T>,bytes:&[u8])->Result<(),Error>{
     }
     writer.write_all(b".\r\n").and_then(|_|writer.flush()).map_err(|_|Error::Uncertain)
 }
-pub(crate) fn deliver(endpoint:&Endpoint,from:&str,recipients:&[String],body:&[u8])->Result<(),Error>{
+pub(crate) fn deliver(endpoint:&Endpoint,from:&str,recipients:&[String],body:&[u8],bearer:Option<&str>)->Result<(),Error>{
     if !addr(from)||recipients.is_empty()||recipients.len()>500||recipients.iter().any(|a|!addr(a))||
         body.len()>MAX_BODY||body.contains(&0){return Err(Error::Protocol);}
     let bytes=body_without_bcc(body)?;
@@ -131,16 +131,32 @@ pub(crate) fn deliver(endpoint:&Endpoint,from:&str,recipients:&[String],body:&[u
         smtp=Smtp::new(smtp.pipe.into_inner().upgrade(endpoint)?);
         ehlo=expect(smtp.request(b"EHLO localhost")?,&[250])?;
     }
-    if !smtp.pipe.get_ref().secure()||!allows_plain(&ehlo){return Err(Error::Unsupported);}
-    let mut auth=Zeroizing::new(Vec::new());
-    auth.push(0);
-    auth.extend_from_slice(endpoint.username.as_bytes());
-    auth.push(0);
-    auth.extend_from_slice(&endpoint.password);
-    let encoded=Zeroizing::new(STANDARD.encode(&auth[..]));
-    let mut command=Zeroizing::new(b"AUTH PLAIN ".to_vec());
+    if !smtp.pipe.get_ref().secure(){return Err(Error::Unsupported);}
+    let (mut command,secret)=if let Some(token)=bearer{
+        if !allows_auth(&ehlo,"XOAUTH2"){return Err(Error::Unsupported);}
+        (Zeroizing::new(b"AUTH XOAUTH2 ".to_vec()),super::oauth_access::xoauth(&endpoint.username,token)?)
+    }else{
+        if !allows_auth(&ehlo,"PLAIN"){return Err(Error::Unsupported);}
+        let mut auth=Zeroizing::new(Vec::new());
+        auth.push(0);
+        auth.extend_from_slice(endpoint.username.as_bytes());
+        auth.push(0);
+        auth.extend_from_slice(&endpoint.password);
+        (Zeroizing::new(b"AUTH PLAIN ".to_vec()),auth)
+    };
+    let encoded=Zeroizing::new(STANDARD.encode(&secret[..]));
     command.extend_from_slice(encoded.as_bytes());
-    expect(smtp.request(&command)?,&[235])?;
+    let auth=smtp.request(&command)?;
+    if auth.code==334&&bearer.is_some(){
+        // Complete the failure challenge with an empty line, without
+        // echoing its body or reusing the connection for a new message.
+        smtp.pipe.get_mut().write_all(b"\r\n").map_err(|_|Error::Transport)?;
+        smtp.pipe.get_mut().flush().map_err(|_|Error::Transport)?;
+        let _=smtp.reply();
+        return Err(Error::Authentication);
+    }
+    if auth.code!=235{return Err(Error::Authentication);}
+
     let needs8=bytes.iter().any(|b|!b.is_ascii());
     if needs8&&!advert(&ehlo,"8BITMIME"){return Err(Error::Unsupported);}
     let ext=if needs8{" BODY=8BITMIME"}else{""};

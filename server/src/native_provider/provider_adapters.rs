@@ -92,6 +92,15 @@ impl NativePorts{
         owner.unblocked()?;
         let ready:bool=owner.index.query_row("SELECT ready FROM index_meta WHERE id=1",[],|r|r.get(0))
             .map_err(|_|ProviderError::Protocol)?;
+        if owner.provider.is_gmail(){
+            // Existing Go physical memberships can serve account-qualified
+            // raw reads. Do not mistake labels for normal IMAP folders or
+            // publish an unimplemented Gmail synchronization model.
+            if !ready{return Err(ProviderError::Unsupported);}
+            drop(owner);
+            if self.owner()?.provider.list_folders()?.is_empty(){return Err(ProviderError::Protocol);}
+            return Ok(InitialResult::Ready{imported:0,states:BTreeMap::new()});
+        }
         drop(owner);
         let result=if ready{
             self.reconcile_owned_index(when).map(|report|InitialResult::Ready{
@@ -100,7 +109,7 @@ impl NativePorts{
         }else{
             self.first_import(when)
         };
-        if matches!(&result,Err(ProviderError::Protocol|ProviderError::Transport|ProviderError::Rejected|ProviderError::Authentication)){
+        if matches!(&result,Err(ProviderError::Protocol|ProviderError::Transport|ProviderError::Rejected|ProviderError::Authentication|ProviderError::NotConnected)){
             if let Ok(mut owner)=self.owner(){owner.provider.close();}
         }
         result
@@ -108,6 +117,7 @@ impl NativePorts{
     pub(super) fn bind_worker_stop(&self,stop:Arc<std::sync::atomic::AtomicBool>)->Result<(),ProviderError>{
         self.owner()?.provider.attach_stop(stop)
     }
+    pub(crate) fn is_gmail(&self)->Result<bool,ProviderError>{Ok(self.owner()?.provider.is_gmail())}
     pub(crate) fn has_smtp(&self)->Result<bool,ProviderError>{Ok(self.owner()?.provider.has_smtp())}
     pub(super) fn close_worker_session(&self){
         if let Ok(mut owner)=self.0.lock(){owner.provider.close();}
@@ -281,6 +291,9 @@ impl AccountAppender for NativePorts{
     }
 }
 
+fn gmail_thread(value:&str)->Option<String>{
+    value.strip_prefix("gm:").and_then(|v|v.parse::<u64>().ok()).filter(|n|*n!=0).map(|n|format!("{n:x}"))
+}
 impl AccountDelivery for NativePorts{
     fn load_draft(&mut self,id:&str)->Result<Draft,DeliveryFailure>{
         let mut owner=self.owner().map_err(delivery_error)?;
@@ -290,17 +303,36 @@ impl AccountDelivery for NativePorts{
         Ok(Draft{email:id.into(),thread,message_id:header.message_id,bytes:raw,
             from:header.from,sender:header.sender,recipients:header.recipients})
     }
-    fn uses_header_recipients(&self)->bool{false}
+    fn uses_header_recipients(&self)->bool{self.owner().map_or(true,|owner|owner.provider.is_gmail())}
     fn allocate_submission_id(&mut self)->Result<String,DeliveryFailure>{
         append::id('s',13,20).map_err(|_|DeliveryFailure::Internal)
     }
     fn deliver(&mut self,draft:&Draft,envelope:&Envelope)->Result<Acceptance,DeliveryFailure>{
         let mut owner=self.owner().map_err(delivery_error)?;
+        let is_gmail=owner.provider.is_gmail();
+        let thread=if is_gmail{
+            let raw_id:Option<String>=owner.index.query_row("SELECT coalesce(upstream_thread_id,'') FROM emails WHERE id=? AND thread_id=?",
+                params![draft.email,draft.thread],|r|r.get(0)).optional().map_err(|_|DeliveryFailure::Internal)?;
+            let mut found=raw_id.as_deref().and_then(gmail_thread);
+            if found.is_none(){
+                let facts=append::facts(&draft.bytes).map_err(|_|DeliveryFailure::Internal)?;
+                if let Some(reply)=facts.reply_id(){
+                    let entry:Option<String>=owner.index.query_row(
+                        "SELECT upstream_thread_id FROM emails WHERE message_id=? AND orphaned_from='' ORDER BY id LIMIT 1",
+                        [reply],|r|r.get(0)).optional().map_err(|_|DeliveryFailure::Internal)?;
+                    found=entry.as_deref().and_then(gmail_thread);
+                }
+            }
+            found
+        }else{None};
         let attempt=owner.begin(Kind::Submit).map_err(delivery_error)?;
-        match owner.provider.send(&envelope.from,&envelope.recipients,&draft.bytes){
+        let outcome=if is_gmail{owner.provider.send_gmail(&draft.bytes,thread.as_deref())}
+            else{owner.provider.send(&envelope.from,&envelope.recipients,&draft.bytes)};
+        match outcome{
             Ok(())=>owner.submission_attempt=Some(attempt),
             Err(e)=>return Err(delivery_error(owner.failed(attempt,e,false))),
         }
+
         // The outer SubmissionWriter has not recorded the old submission yet.
         Ok(Acceptance{sent_email:None,sent_thread:None,delivered_message_id:Some(draft.message_id.clone())})
     }

@@ -97,7 +97,11 @@ impl<T:Read+Write> Wire<T>{
             if let Some(tail)=row.strip_prefix(tag.as_bytes()).and_then(|rest|rest.strip_prefix(b" ")){
                 let status=tail.split(|b|*b==b' ').next().unwrap_or_default();
                 if status.eq_ignore_ascii_case(b"OK"){return Ok((output,tail.to_vec()));}
-                if status.eq_ignore_ascii_case(b"NO")||status.eq_ignore_ascii_case(b"BAD"){return Err(Error::Rejected);}
+                if status.eq_ignore_ascii_case(b"NO")||status.eq_ignore_ascii_case(b"BAD"){
+                      let detail=String::from_utf8_lossy(tail).to_ascii_lowercase();
+                      if detail.contains("user is authenticated but not connected"){return Err(Error::NotConnected);}
+                      return Err(Error::Rejected);
+                  }
                 return Err(Error::Protocol);
             }
             if !row.starts_with(b"* "){return Err(Error::Protocol);}
@@ -289,8 +293,48 @@ fn stable_value(value:Option<&super::mime_shape::Value>,prefix:&str)->String{
     if raw.is_empty()||raw.len()>128||raw.chars().any(|c|c.is_control()||c.is_whitespace()){String::new()}
     else{format!("{prefix}{raw}")}
 }
+fn authenticate_oauth<T:Read+Write>(wire:&mut Wire<T>,cap:&BTreeSet<String>,user:&str,bearer:&str)->Result<(),Error>{
+    use base64::engine::general_purpose::STANDARD;
+    if !cap.contains("AUTH=XOAUTH2"){return Err(Error::Unsupported);}
+    let frame=super::oauth_access::xoauth(user,bearer)?;
+    let encoded=Zeroizing::new(STANDARD.encode(&frame[..]));
+    let mut command=Zeroizing::new(b"AUTHENTICATE XOAUTH2".to_vec());
+    if cap.contains("SASL-IR"){
+        command.push(b' ');
+        command.extend_from_slice(encoded.as_bytes());
+    }
+    let tag=wire.tag()?;
+    let mut sent=cap.contains("SASL-IR");
+    let mut rejected_challenge=false;
+    wire.start(&tag,&command,Effect::ReadOnly)?;
+    for _ in 0..64{
+        let reply=wire.row(Effect::ReadOnly)?;
+        if let Some(tail)=reply.strip_prefix(tag.as_bytes()).and_then(|line|line.strip_prefix(b" ")){
+            let mut pieces=tail.splitn(2,|b|*b==b' ');
+            let status=pieces.next().ok_or(Error::Protocol)?;
+            if status.eq_ignore_ascii_case(b"OK")&&sent&&!rejected_challenge{return Ok(());}
+            let detail=String::from_utf8_lossy(pieces.next().unwrap_or_default()).to_ascii_lowercase();
+            if detail.contains("user is authenticated but not connected"){return Err(Error::NotConnected);}
+            return Err(Error::Authentication);
+        }
+        if reply.first()==Some(&b'+'){
+            if !sent{
+                let mut line=Zeroizing::new(encoded.as_bytes().to_vec());
+                line.extend_from_slice(b"\r\n");
+                wire.write(&line,Effect::ReadOnly)?;
+                sent=true;
+            }else if !rejected_challenge{
+                wire.write(b"\r\n",Effect::ReadOnly)?;
+                rejected_challenge=true;
+            }else{return Err(Error::Authentication);}
+        }else if !reply.starts_with(b"* ")||reply.get(2..5).is_some_and(|s|s.eq_ignore_ascii_case(b"BYE")){
+            return Err(Error::Transport);
+        }
+    }
+    Err(Error::Protocol)
+}
 impl ImapSession{
-    pub(crate) fn connect(endpoint:&Endpoint)->Result<Self,Error>{
+    pub(crate) fn connect(endpoint:&Endpoint,bearer:Option<&str>)->Result<Self,Error>{
         let mut wire=Wire::new(Pipe::connect(endpoint)?);
         if !wire.row(Effect::ReadOnly)?.get(..5).is_some_and(|raw|raw.eq_ignore_ascii_case(b"* OK ")){
             return Err(Error::Rejected);
@@ -304,11 +348,17 @@ impl ImapSession{
             capabilities(&mut wire)?;
         }
         if !wire.stream.get_ref().secure(){return Err(Error::Unsupported);}
-        let mut login=Zeroizing::new(b"LOGIN ".to_vec());
-        login.extend_from_slice(&quoted(endpoint.username.as_bytes())?);
-        login.push(b' ');
-        login.extend_from_slice(&quoted(&endpoint.password)?);
-        wire.run(&login,Effect::ReadOnly,false).map_err(|e|if e==Error::Rejected{Error::Authentication}else{e})?;
+        let secure_capabilities=capabilities(&mut wire)?;
+        if let Some(token)=bearer{
+            authenticate_oauth(&mut wire,&secure_capabilities,&endpoint.username,token)?;
+        }else{
+            let mut login=Zeroizing::new(b"LOGIN ".to_vec());
+            login.extend_from_slice(&quoted(endpoint.username.as_bytes())?);
+            login.push(b' ');
+            login.extend_from_slice(&quoted(&endpoint.password)?);
+            wire.run(&login,Effect::ReadOnly,false).map_err(|e|if e==Error::Rejected{Error::Authentication}else{e})?;
+        }
+
         let caps=capabilities(&mut wire)?;
         Ok(Self{wire,caps,selected:None})
     }

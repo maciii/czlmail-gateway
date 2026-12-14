@@ -32,7 +32,7 @@ pub enum RuntimeError{
 }
 pub struct PreparedRuntime{
     host:RustHost,
-    ring:LegacyKeyring,
+    ring:std::sync::Arc<LegacyKeyring>,
     lease:CatalogueLease,
     accounts:crate::protocol::admin_accounts::AdminAccounts,
 }
@@ -61,7 +61,7 @@ impl PreparedRuntime{
         let secure=public.get("GATEWAY_BASE_URL").and_then(|b|crate::startup::origin(b.trim()).ok()).is_some_and(|b|b.starts_with("https://"));
         let accounts=crate::protocol::admin_accounts::AdminAccounts::from_owner(lease.open_main()?,secure);
         host.bind_runtime_admin_accounts(accounts.clone()).map_err(|_|BootError::Application)?;
-        Ok(Self{host,ring,lease,accounts})
+        Ok(Self{host,ring:std::sync::Arc::new(ring),lease,accounts})
     }
     pub fn issue_setup(&self,now:DateTime<Utc>)->Result<Option<zeroize::Zeroizing<String>>,RuntimeError>{
         self.accounts.issue_setup(now).map_err(|_|BootError::Application.into())
@@ -84,7 +84,7 @@ impl PreparedRuntime{
         if !explicit{return Err(ProviderError::Disabled);}
         let (index,events)=self.host.owned_provider_context(user,account,lease)?;
         let catalogue=self.lease.open_main().map_err(|_|ProviderError::Account)?;
-        let provider=NativeAccount::own(&catalogue,&self.ring,user,account,lease,explicit)?;
+        let provider=NativeAccount::own(catalogue,self.ring.clone(),user,account,lease,explicit)?;
         let journal=crate::native_provider::Journal::open(self.lease.root(),account)?;
         Ok(NativePorts::new(account.into(),index,provider,events,journal))
     }

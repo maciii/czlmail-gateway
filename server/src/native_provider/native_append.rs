@@ -32,6 +32,9 @@ pub(crate) struct DraftFacts{
     sent:Option<DateTime<Utc>>,
     attachment:bool,
 }
+impl DraftFacts {
+    pub(super) fn reply_id(&self)->Option<&str>{self.in_reply_to.first().map(String::as_str)}
+}
 fn split(raw:&[u8])->Option<(&[u8],&[u8])>{
     let region=&raw[..raw.len().min(MAX_HEAD)];
     if let Some(i)=region.windows(4).position(|s|s==b"\r\n\r\n"){return Some((&raw[..i],&raw[i+4..]));}

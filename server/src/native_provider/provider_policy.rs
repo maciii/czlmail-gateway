@@ -29,6 +29,8 @@ pub enum ProviderError{
     Protocol,
     #[error("provider authentication was declined")]
     Authentication,
+    #[error("upstream has authenticated but the mailbox is not yet connected")]
+    NotConnected,
     #[error("provider declined authentication or a command")]
     Rejected,
     #[error("provider outcome was not acknowledged; do not automatically replay")]
@@ -100,15 +102,8 @@ pub(crate) fn imap_profile(
             r.get::<_,String>(7)?,r.get::<_,i64>(8)?,r.get::<_,String>(9)?,r.get::<_,String>(10)?,r.get::<_,String>(11)?)))
         .optional().map_err(|_|ProviderError::Account)?;
     let Some((kind,proxy,ih,ip,it,iu,ic,sh,sp,st,su,sc))=row else{return Err(ProviderError::Account);};
-    if kind!="imap"||!matches!(proxy.as_str(),"none"|"follow"){return Err(ProviderError::Unsupported);}
-    if proxy=="follow"{
-        let proxy:Option<String>=db.query_row("SELECT value FROM settings WHERE key='proxy.default'",
-            [],|r|r.get(0)).optional().map_err(|_|ProviderError::Account)?;
-        // A configured proxy must not silently be bypassed.
-        if proxy.as_deref().is_some_and(|v|!v.is_empty()&&v!="\"\""&&v!="null"){
-            return Err(ProviderError::Unsupported);
-        }
-    }
+    if kind!="imap"{return Err(ProviderError::Unsupported);}
+    check_proxy(db,&proxy)?;
     let private_addresses:Option<String>=db.query_row("SELECT value FROM settings WHERE key='security.allow_private_networks'",
         [],|r|r.get(0)).optional().map_err(|_|ProviderError::Account)?;
     let allow_private=private_addresses.as_deref()==Some("true");
@@ -135,4 +130,67 @@ pub(crate) fn safe_addr(ip:IpAddr,allow_private:bool)->bool{
         IpAddr::V6(v)=>!v.is_loopback()&&!v.is_unicast_link_local()&&!v.is_unique_local()&&
             (v.segments()[0]&0xe000)==0x2000&&!(v.segments()[0]==0x2001&&v.segments()[1]==0x0db8),
     }
+}
+
+/// The legacy Microsoft provider speaks Outlook/Exchange IMAP + SMTP using
+/// OAuth. Never send an Outlook bearer to an arbitrary saved mail hostname.
+pub(super) fn microsoft_profile(db:&Connection,permit:&ProviderPermit)->Result<ImapProfile,ProviderError>{
+    let (proxy,email,ih,ip,it,iu,sh,sp,st,su):(String,String,String,i64,String,String,String,i64,String,String)=db.query_row(
+        "SELECT a.proxy_mode,a.email,coalesce(a.imap_host,''),coalesce(a.imap_port,0),coalesce(a.imap_tls,''),
+            coalesce(a.imap_username,''),coalesce(a.smtp_host,''),coalesce(a.smtp_port,0),coalesce(a.smtp_tls,''),coalesce(a.smtp_username,'')
+            FROM upstreams a JOIN users u ON u.id=a.user_id WHERE a.public_id=? AND u.public_id=?
+            AND a.kind='microsoft' AND a.paused=0 AND u.disabled=0",
+        params![permit.account,permit.actor],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,
+            r.get(5)?,r.get(6)?,r.get(7)?,r.get(8)?,r.get(9)?))).optional().map_err(|_|ProviderError::Account)?
+        .ok_or(ProviderError::Account)?;
+    check_proxy(db,&proxy)?;
+    let iuser=if iu.is_empty(){email}else{iu};
+    let suser=if su.is_empty(){iuser.clone()}else{su};
+    let allowed_user=|s:&str|!s.is_empty()&&s.len()<=254&&!s.chars().any(char::is_control);
+    if !allowed_user(&iuser)||!allowed_user(&suser)||
+        !ih.is_empty()&&!ih.eq_ignore_ascii_case("outlook.office365.com")||!matches!(ip,0|993)||
+        !it.is_empty()&&it!="tls"||!matches!(sp,0|587)||!st.is_empty()&&st!="starttls"{
+        return Err(ProviderError::Unsupported);
+    }
+    let smtp_host=if sh.is_empty(){"smtp.office365.com".to_owned()}else{sh.to_ascii_lowercase()};
+    if !matches!(smtp_host.as_str(),"smtp.office365.com"|"smtp-mail.outlook.com"){return Err(ProviderError::Unsupported);}
+    Ok(ImapProfile{
+        imap:Endpoint{host:"outlook.office365.com".into(),port:993,security:Security::ImplicitTls,
+            username:iuser,password:Zeroizing::new(Vec::new()),private_addresses:false},
+        smtp:Some(Endpoint{host:smtp_host,port:587,security:Security::StartTls,
+            username:suser,password:Zeroizing::new(Vec::new()),private_addresses:false}),
+    })
+}
+pub(super) fn owned_kind(db:&Connection,permit:&ProviderPermit)->Result<String,ProviderError>{
+    db.query_row("SELECT a.kind FROM upstreams a JOIN users u ON u.id=a.user_id
+        WHERE a.public_id=? AND u.public_id=? AND a.paused=0 AND u.disabled=0",
+        params![permit.account,permit.actor],|r|r.get(0)).optional()
+        .map_err(|_|ProviderError::Protocol)?.ok_or(ProviderError::Account)
+}
+fn check_proxy(db:&Connection,proxy:&str)->Result<(),ProviderError>{
+    if !matches!(proxy,"none"|"follow"){return Err(ProviderError::Unsupported);}
+    if proxy=="follow"{
+        let configured:Option<String>=db.query_row("SELECT value FROM settings WHERE key='proxy.default'",[],|r|r.get(0))
+            .optional().map_err(|_|ProviderError::Protocol)?;
+        if configured.as_deref().is_some_and(|v|!v.is_empty()&&v!="\"\""&&v!="null"){
+            return Err(ProviderError::Unsupported);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn gmail_profile(db:&Connection,permit:&ProviderPermit)->Result<ImapProfile,ProviderError>{
+    let (proxy,email,host,port,tls,user):(String,String,String,i64,String,String)=db.query_row(
+        "SELECT a.proxy_mode,a.email,coalesce(a.imap_host,''),coalesce(a.imap_port,0),coalesce(a.imap_tls,''),
+            coalesce(a.imap_username,'') FROM upstreams a JOIN users u ON u.id=a.user_id
+            WHERE a.public_id=? AND u.public_id=? AND a.kind='gmail' AND a.paused=0 AND u.disabled=0",
+        params![permit.account,permit.actor],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?)))
+        .optional().map_err(|_|ProviderError::Protocol)?.ok_or(ProviderError::Account)?;
+    check_proxy(db,&proxy)?;
+    let account=if user.is_empty(){email}else{user};
+    if account.is_empty()||account.len()>254||account.chars().any(char::is_control)
+        ||!host.is_empty()&&!host.eq_ignore_ascii_case("imap.gmail.com")||!matches!(port,0|993)
+        ||!tls.is_empty()&&tls!="tls"{return Err(ProviderError::Unsupported);}
+    Ok(ImapProfile{imap:Endpoint{host:"imap.gmail.com".into(),port:993,security:Security::ImplicitTls,
+        username:account,password:Zeroizing::new(Vec::new()),private_addresses:false},smtp:None})
 }

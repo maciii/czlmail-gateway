@@ -2,6 +2,8 @@
 //! existing active Rust lease, matching Go catalogue owner, and an explicit
 //! launch permit. The candidate CLI does not start any providers.
 mod provider_policy;
+mod oauth_https;
+mod oauth_access;
 mod provider_journal;
 pub(crate) use provider_journal::Journal;
 mod tls_provider;
@@ -32,16 +34,29 @@ pub struct NativeAccount{
     imap:Option<imap_wire::ImapSession>,
     write_uncertain:Option<Fence>,
     worker_stop:Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    oauth:Option<oauth_access::Access>,
+    gmail:bool,
 }
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum Fence{Keywords,General}
 impl NativeAccount{
     pub(crate) fn own(
-        catalogue:&Connection,ring:&LegacyKeyring,user:&str,account:&str,lease:&RunnerLease,explicit:bool,
+        catalogue:Connection,ring:std::sync::Arc<LegacyKeyring>,user:&str,account:&str,lease:&RunnerLease,explicit:bool,
     )->Result<Self,ProviderError>{
-        let permit=ProviderPermit::own(catalogue,explicit,user,account)?;
-        let profile=provider_policy::imap_profile(catalogue,ring,&permit)?;
-        Ok(Self{profile,lease:lease.clone(),imap:None,write_uncertain:None,worker_stop:None})
+        let permit=ProviderPermit::own(&catalogue,explicit,user,account)?;
+        let (profile,oauth,gmail)=match provider_policy::owned_kind(&catalogue,&permit)?.as_str(){
+            "imap"=>(provider_policy::imap_profile(&catalogue,&ring,&permit)?,None,false),
+            "microsoft"=>{
+                let profile=provider_policy::microsoft_profile(&catalogue,&permit)?;
+                (profile,Some(oauth_access::Access::owned(catalogue,ring,user,account,oauth_access::Provider::Microsoft)?),false)
+            }
+            "gmail"=>{
+                let profile=provider_policy::gmail_profile(&catalogue,&permit)?;
+                (profile,Some(oauth_access::Access::owned(catalogue,ring,user,account,oauth_access::Provider::Google)?),true)
+            }
+            _=>return Err(ProviderError::Unsupported),
+        };
+        Ok(Self{profile,lease:lease.clone(),imap:None,write_uncertain:None,worker_stop:None,oauth,gmail})
     }
     pub fn ready(&self)->bool{
         self.lease.live()&&!self.worker_stop.as_ref().is_some_and(|s|s.load(std::sync::atomic::Ordering::Acquire))
@@ -55,7 +70,22 @@ impl NativeAccount{
     pub(super) fn has_smtp(&self)->bool{self.profile.smtp.is_some()}
     fn read_session(&mut self)->Result<&mut imap_wire::ImapSession,ProviderError>{
         if !self.ready(){return Err(ProviderError::Account);}
-        if self.imap.is_none(){self.imap=Some(imap_wire::ImapSession::connect(&self.profile.imap)?);}
+        if self.imap.is_none(){
+            let endpoint=&self.profile.imap;
+            let result=match self.oauth.as_ref(){
+                None=>imap_wire::ImapSession::connect(endpoint,None),
+                Some(oauth)=>{
+                    let token=oauth.token(std::time::SystemTime::now().into(),false,false)?;
+                    let first=imap_wire::ImapSession::connect(endpoint,Some(token.as_str()));
+                    if matches!(&first,Err(ProviderError::Authentication)){
+                        let refreshed=oauth.token(std::time::SystemTime::now().into(),true,false)?;
+                        imap_wire::ImapSession::connect(endpoint,Some(refreshed.as_str()))
+                    }else{first}
+                }
+            }?;
+            if !self.ready(){return Err(ProviderError::Account);}
+            self.imap=Some(result);
+        }
         self.imap.as_mut().ok_or(ProviderError::Transport)
     }
 
@@ -183,10 +213,29 @@ impl NativeAccount{
         let result=session.remove_uid(epoch,uid);
         self.remember(result)
     }
+
+    pub(super) fn is_gmail(&self)->bool{self.gmail}
+    pub(super) fn send_gmail(&mut self,raw:&[u8],thread:Option<&str>)->Result<(),ProviderError>{
+        if !self.gmail||self.writes_blocked(){return Err(ProviderError::Uncertain);}
+        let access=self.oauth.as_ref().ok_or(ProviderError::Authentication)?;
+        let token=access.token(std::time::SystemTime::now().into(),false,false)?;
+        if !self.ready(){return Err(ProviderError::Account);}
+        let first=oauth_https::gmail_send(token.as_str(),raw,thread);
+        let result=if matches!(&first,Err(ProviderError::Authentication)){
+            let refreshed=access.token(std::time::SystemTime::now().into(),true,false)?;
+            if !self.ready(){return Err(ProviderError::Account);}
+            oauth_https::gmail_send(refreshed.as_str(),raw,thread)
+        }else{first};
+        self.remember(result)
+    }
     pub(crate) fn send(&mut self,from:&str,to:&[String],body:&[u8])->Result<(),ProviderError>{
         if self.writes_blocked(){return Err(ProviderError::Uncertain);}
         let endpoint=self.profile.smtp.as_ref().ok_or(ProviderError::Unsupported)?;
-        let result=smtp_wire::deliver(endpoint,from,to,body);
+        let token=match self.oauth.as_ref(){
+            Some(access)=>Some(access.token(std::time::SystemTime::now().into(),false,true)?),None=>None,
+        };
+        if !self.ready(){return Err(ProviderError::Account);}
+        let result=smtp_wire::deliver(endpoint,from,to,body,token.as_ref().map(|s|s.as_str()));
         self.remember(result)
     }
     pub(crate) fn require_reconcile(&mut self){self.write_uncertain=Some(Fence::General);}

@@ -79,14 +79,15 @@ fn serve()->Result<(),&'static str>{
         };
         let imap=setting("GATEWAY_RUST_NATIVE_IMAP_IDS")?;
         let smtp=setting("GATEWAY_RUST_NATIVE_SMTP_IDS")?;
-        let selection=NativeSelection::parse(&imap,&smtp).map_err(|_|"invalid native provider selection")?;
+        let gmail_send=setting("GATEWAY_RUST_NATIVE_GMAIL_SEND_IDS")?;
+        let selection=NativeSelection::parse(&imap,&smtp,&gmail_send).map_err(|_|"invalid native provider selection")?;
         if !selection.is_empty()&&!matches!(mode,DataMode::ClosedGoCopy){
             return Err("native providers require an explicit closed-copy launch");
         }
         prepared.prepare_native_fleet(selection,utc()).map_err(|_|"could not prepare selected native accounts")?
     };
     #[cfg(not(feature="provider-source"))]
-    if env::var_os("GATEWAY_RUST_NATIVE_IMAP_IDS").is_some()||env::var_os("GATEWAY_RUST_NATIVE_SMTP_IDS").is_some(){
+    if env::var_os("GATEWAY_RUST_NATIVE_IMAP_IDS").is_some()||env::var_os("GATEWAY_RUST_NATIVE_SMTP_IDS").is_some()||env::var_os("GATEWAY_RUST_NATIVE_GMAIL_SEND_IDS").is_some(){
         return Err("native providers require the explicit provider-source build feature");
     }
     let cancelled=Shutdown::default();

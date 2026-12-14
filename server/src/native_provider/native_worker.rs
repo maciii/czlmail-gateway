@@ -81,6 +81,7 @@ impl Drop for Worker{
 }
 fn run(control:Arc<Control>,lease:RunnerLease,ports:NativePorts){
     let mut wait=Duration::from_secs(3);
+    let mut not_connected=0u8;
     while lease.live()&&!control.stopped(){
         let route=ports.worker_tick(utc());
         let delay=match route{
@@ -90,12 +91,23 @@ fn run(control:Arc<Control>,lease:RunnerLease,ports:NativePorts){
                 Duration::from_secs(1)
             }
             Ok(InitialResult::Ready{..})=>{
+                not_connected=0;
                 control.report("ok",0,None);
                 wait=Duration::from_secs(3);
                 Duration::from_secs(60)
             }
             Err(Error::Busy)=>Duration::from_secs(1),
             Err(Error::Account) if !lease.live()=>break,
+            Err(Error::NotConnected)=>{
+                not_connected=not_connected.saturating_add(1);
+                if not_connected>=8{
+                    control.report("authRequired",40313,None);
+                    Duration::from_secs(300)
+                }else{
+                    control.report("unreachable",40313,None);
+                    wait=(wait*2).min(Duration::from_secs(120));wait
+                }
+            }
             Err(Error::Authentication|Error::Key)=>{
                 control.report("authRequired",40110,None);
                 Duration::from_secs(300)
