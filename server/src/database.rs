@@ -13,7 +13,7 @@ use std::time::Duration;
 use sqlx::sqlite::{
     SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous,
 };
-use sqlx::{Sqlite, Transaction};
+use sqlx::{ConnectOptions, Sqlite, Transaction};
 
 /// Name of the main database inside the data directory.
 pub const MAIN_FILE: &str = "gateway.sqlite";
@@ -89,7 +89,9 @@ pub async fn open_file(path: &Path) -> Result<SqlitePool, Error> {
         .journal_mode(SqliteJournalMode::Wal)
         .busy_timeout(Duration::from_millis(5000))
         .foreign_keys(true)
-        .synchronous(SqliteSynchronous::Normal);
+        .synchronous(SqliteSynchronous::Normal)
+        // Queries are not logged, as with the Go gateway; failures surface as errors.
+        .disable_statement_logging();
     SqlitePoolOptions::new()
         .max_connections(MAX_CONNECTIONS)
         .connect_with(opts)

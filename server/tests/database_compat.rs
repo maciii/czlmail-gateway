@@ -219,3 +219,62 @@ async fn time_encoding_matches_go() {
     assert_eq!(back, Some(half));
     db.close().await;
 }
+
+#[tokio::test]
+async fn opens_go_secrets() {
+    use std::sync::Arc;
+
+    use czlmail_gateway::pkg::crypto::{Aad, PURPOSE_UPSTREAM_SECRET};
+    use czlmail_gateway::service::{masterkey, settings};
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = open_go_fixture(dir.path()).await;
+    assert!(masterkey::load_keyring(&db, &[1; 32]).await.is_err());
+    let ring = Arc::new(masterkey::load_keyring(&db, &[7; 32]).await.unwrap());
+    let sets = settings::Settings::load(db.clone(), Some(ring.clone()))
+        .await
+        .unwrap();
+    assert!(sets.bool(settings::SETTING_REGISTRATION_OPEN));
+    assert_eq!(
+        sets.string(settings::SETTING_PROXY_DEFAULT),
+        "socks5://user@proxy.example.com:1080"
+    );
+    assert_eq!(
+        sets.secret(settings::SETTING_PROXY_DEFAULT_PASSWORD)
+            .unwrap(),
+        "proxy-pass"
+    );
+    let up: Upstream = sqlx::query_as("SELECT * FROM upstreams")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let aad = Aad {
+        table: "upstreams",
+        row_id: &up.public_id,
+        column: "password_sealed",
+    };
+    let plain = ring
+        .open(
+            PURPOSE_UPSTREAM_SECRET,
+            aad,
+            up.password_sealed.as_deref().unwrap(),
+        )
+        .unwrap();
+    assert_eq!(plain, b"imap-pass");
+
+    // rotate-key over Go data: every sealed value moves to the new key.
+    let n = masterkey::rotate_master_key(&db, &[7; 32], &[8; 32])
+        .await
+        .unwrap();
+    assert_eq!(n, 2);
+    let ring = Arc::new(masterkey::load_keyring(&db, &[8; 32]).await.unwrap());
+    let sets = settings::Settings::load(db.clone(), Some(ring))
+        .await
+        .unwrap();
+    assert_eq!(
+        sets.secret(settings::SETTING_PROXY_DEFAULT_PASSWORD)
+            .unwrap(),
+        "proxy-pass"
+    );
+    db.close().await;
+}

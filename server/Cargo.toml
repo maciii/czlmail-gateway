@@ -35,7 +35,7 @@ tokio-util = "0.7.20"
 tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["trace", "limit", "timeout", "catch-panic"] }
 tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["json"] }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
 url = "2.5.9"
 
 [dev-dependencies]
