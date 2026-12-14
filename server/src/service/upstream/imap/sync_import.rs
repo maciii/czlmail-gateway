@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use futures_util::future::BoxFuture;
 
-use super::gmail::{LabelRows, msg_keywords};
+use super::gmail_labels::{LabelRows, msg_keywords};
 use super::message::{PREVIEW_BYTES, fallback_key, make_preview, preview_part, to_email};
 use super::sync::{Round, commit};
 use super::sync_folder::FolderDelta;

@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use super::gmail::{gm_labels, msg_keywords};
+use super::gmail_labels::{gm_labels, msg_keywords};
 use super::sync::Round;
 use crate::pkg::imapc;
 use crate::service::mailindex::{IndexMailbox, Keywords, Tx, UidInfo};

@@ -2,8 +2,8 @@
 //! plain), watching (NOTIFY, IDLE, polling), on-demand body fetches and write
 //! operations, all kept in the upstream's mailindex.
 //!
-//! Gmail and Microsoft reuse it through [`new_with_options`] with their own
-//! sign-in and [`Dialect`].
+//! Gmail ([`new_gmail`]) and Microsoft reuse it through [`new_with_options`]
+//! with their own sign-in and [`Dialect`].
 
 /// Runs `$body` (an expression using `$c: &mut imapc::Client`; `?` ends the
 /// body) on a work connection of upstream `$u`, like Go's `withConn`.
@@ -32,6 +32,12 @@ macro_rules! with_conn {
 }
 
 mod gmail;
+mod gmail_api;
+mod gmail_labels;
+mod gmail_mailbox;
+mod gmail_search;
+mod gmail_send;
+mod gmail_write;
 mod message;
 mod pool;
 mod probe;
@@ -48,6 +54,14 @@ mod write;
 
 #[cfg(test)]
 mod dovecot_test;
+#[cfg(test)]
+mod gmail_test;
+#[cfg(test)]
+mod gmail_unit_test;
+#[cfg(test)]
+mod move_test;
+#[cfg(test)]
+mod objectid_test;
 #[cfg(test)]
 mod send_test;
 
@@ -69,6 +83,9 @@ use crate::pkg::{imapc, netx};
 use crate::service::mailindex::{States, Store};
 
 pub(crate) use gmail::GmailState;
+pub use gmail::{Gmail, factory as gmail_factory, new_gmail};
+pub use gmail_api::identity_id;
+pub use gmail_search::gmail_raw_query;
 pub use probe::probe;
 pub use send::{SmtpClient, dial_smtp};
 

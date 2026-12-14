@@ -391,6 +391,8 @@ static REGISTRY: LazyLock<RwLock<Registry>> = LazyLock::new(|| {
     let mut probers: HashMap<String, Prober> = HashMap::new();
     factories.insert(KIND_IMAP.to_owned(), imap::factory);
     probers.insert(KIND_IMAP.to_owned(), imap::prober);
+    factories.insert(KIND_GMAIL.to_owned(), imap::gmail_factory);
+    probers.insert(KIND_GMAIL.to_owned(), imap::prober);
     factories.insert(KIND_MICROSOFT.to_owned(), microsoft::new);
     probers.insert(KIND_MICROSOFT.to_owned(), microsoft::prober);
     RwLock::new(Registry { factories, probers })
