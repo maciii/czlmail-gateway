@@ -129,6 +129,10 @@ impl OwnedUploads {
     }
 
     pub fn open(&self, user: &str, account: &str, id: &str) -> Result<Vec<u8>, UploadError> {
+        self.open_with_meta(user,account,id).map(|(bytes,_)|bytes)
+    }
+
+    pub(crate) fn open_with_meta(&self,user:&str,account:&str,id:&str)->Result<(Vec<u8>,UploadMeta),UploadError>{
         if !valid_id(id) { return Err(UploadError::NotFound); }
         let _guard = self.lock.lock().map_err(|_| UploadError::Storage)?;
         let sidecar = self.dir.join(format!("{id}.json"));
@@ -138,7 +142,7 @@ impl OwnedUploads {
         if meta.size > MAX_UPLOAD { return Err(UploadError::Storage); }
         let bytes = read_ordinary(&self.dir.join(id), meta.size)?;
         if bytes.len() != meta.size { return Err(UploadError::Storage); }
-        Ok(bytes)
+        Ok((bytes,meta))
     }
 }
 

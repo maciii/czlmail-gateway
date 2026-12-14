@@ -150,6 +150,14 @@ impl<A: Authenticator> ExistingGateway<A> {
 
     pub(crate) fn application_ref(&self) -> &Application<A> {&self.application}
 
+
+    pub(crate) fn own_folder_sync_db(&self,account:&str,lease:&crate::protocol::RunnerLease)
+        ->Result<rusqlite::Connection,crate::mailindex::folder_sync::SyncError>{
+        use crate::mailindex::{Index,folder_sync::SyncError};
+        if !self.application.account_runner(account,lease){return Err(SyncError::Stale);}
+        Index::open_detached_writer(&self.snapshot.path,account).map_err(|_|SyncError::Storage)
+    }
+
     pub(crate) fn own_detached_retention(&self) -> Result<std::sync::Arc<crate::maintenance::DetachedMaintenance>,BootError>{
         use rusqlite::{Connection,OpenFlags};
         let db=Connection::open_with_flags(self.snapshot.path.join("gateway.sqlite"),
@@ -216,6 +224,14 @@ impl<A: Authenticator> ExistingGateway<A> {
         &self, req: Request<Vec<u8>>, mount: &crate::protocol::DetachedBatchEmailMount<B>,
     ) -> Option<Response<Vec<u8>>> {
         self.application.route_in_detached_batch_email_rehearsal(req, mount)
+    }
+
+
+    pub fn route_detached_mail_writes<A:crate::protocol::email_import::AccountAppender,
+        B:crate::protocol::batch_email::OwnedEmailChanges>(
+        &self,req:Request<Vec<u8>>,mount:&crate::protocol::DetachedMailWriteMount<A,B>,
+    )->Option<Response<Vec<u8>>>{
+        self.application.route_in_detached_mail_writes(req,mount)
     }
 
     pub fn route_detached_import<P: crate::protocol::email_import::AccountAppender>(

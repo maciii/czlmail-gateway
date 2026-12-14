@@ -9,6 +9,8 @@ use std::time::Duration;
 #[cfg(feature = "offline-protocol")]
 pub(crate) mod email_query;
 #[cfg(feature = "offline-protocol")]
+pub mod folder_sync;
+#[cfg(feature = "offline-protocol")]
 pub(crate) mod keyword_tx;
 #[cfg(feature = "offline-protocol")]
 pub(crate) mod mailbox;
@@ -116,6 +118,18 @@ impl Index {
     }
     /// The root is a trusted service-owned directory, not a request parameter.
     /// Do not use immutable mode: a committed WAL can contain the latest state.
+
+    #[cfg(feature="offline-protocol")]
+    pub(crate) fn open_detached_writer(root:&Path,account:&str)->Result<Connection,Error>{
+        if !Self::valid_id(account){return Err(Error::InvalidAccount);}
+        let path=root.join("upstreams").join(format!("{account}.sqlite"));
+        let db=Connection::open_with_flags(path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE|OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
+        db.pragma_update(None,"trusted_schema",false)?;
+        db.busy_timeout(Duration::from_secs(5))?;
+        Ok(db)
+    }
+
     pub fn open(root: &Path, account_id: &str) -> Result<Self, Error> {
         if !Self::valid_id(account_id) {
             return Err(Error::InvalidAccount);

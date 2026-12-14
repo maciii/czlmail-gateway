@@ -27,6 +27,8 @@ pub trait AccountAppender {
     fn ready(&mut self)->Result<(),ImportError>;
     fn multiple_mailboxes(&self)->bool;
     fn now(&self)->DateTime<Utc>;
+    /// Trusted source of distinct fixture MIME nonces; never a request parameter.
+    fn draft_nonce(&mut self)->Option<[u8;16]>{None}
     fn append(
         &mut self, mailbox:&str, raw:&[u8], keywords:&BTreeSet<String>, received:DateTime<Utc>,
     )->Result<Appended,ImportError>;
@@ -60,7 +62,12 @@ impl<P:AccountAppender> ImportService<P> {
     pub fn import(&self,args:&Value,ids:&mut BTreeMap<String,String>)->Result<Value,Value>{
         if args["accountId"].as_str()!=Some(self.account.as_str()){return Err(error("accountNotFound",""));}
         let mut owner=self.backend.lock().map_err(storage)?;
-        run(&self.user,&self.account,&mut owner,args,ids)
+        run(&self.user,&self.account,&mut owner,args,ids,false)
+    }
+    pub(super) fn create_drafts(&self,args:&Value,ids:&mut BTreeMap<String,String>)->Result<Value,Value>{
+        if args["accountId"].as_str()!=Some(self.account.as_str()){return Err(error("accountNotFound",""));}
+        let mut owner=self.backend.lock().map_err(storage)?;
+        run(&self.user,&self.account,&mut owner,args,ids,true)
     }
 }
 fn error(kind:&str,detail:&str)->Value{
@@ -100,11 +107,12 @@ fn keywords(value:&Value)->Result<BTreeSet<String>,Value>{
     Ok(out)
 }
 fn run<P:AccountAppender>(
-    user:&str,account:&str,owner:&mut Bound<P>,args:&Value,ids:&mut BTreeMap<String,String>,
+    user:&str,account:&str,owner:&mut Bound<P>,args:&Value,ids:&mut BTreeMap<String,String>,compose:bool,
 )->Result<Value,Value>{
     let empty=Map::new();
-    let imports=if args["emails"].is_null(){&empty}else{
-        args["emails"].as_object().ok_or_else(||error("invalidArguments","emails must be an object"))?
+    let action=if compose{"create"}else{"emails"};
+    let imports=if args[action].is_null(){&empty}else{
+        args[action].as_object().ok_or_else(||error("invalidArguments","Expected a map of Email objects."))?
     };
     if imports.len()>500{return Err(error("requestTooLarge",""));}
     if !args["ifInState"].is_null() && !args["ifInState"].is_string(){
@@ -156,12 +164,27 @@ fn run<P:AccountAppender>(
             refused.insert(cid.clone(),error("serverFail","The append requires reconciliation."));
             continue;
         }
-        let blob=row["blobId"].as_str().unwrap_or_default();
-        let raw=match owner.inbox.open(user,account,blob){
-            Ok(bytes)=>bytes,
-            Err(UploadError::NotFound)=>{refused.insert(cid.clone(),property("blobNotFound","","blobId"));continue;}
-            Err(UploadError::TooLarge)=>{refused.insert(cid.clone(),error("tooLarge",""));continue;}
-            Err(other)=>return Err(storage(other)),
+        let raw=if compose{
+            let Some(nonce)=owner.provider.draft_nonce()else{
+                refused.insert(cid.clone(),error("serverFail","Detached draft composition is unavailable."));
+                continue;
+            };
+            let draft=super::draft_mime::compose(row,owner.provider.now(),nonce,|blob|{
+                owner.inbox.open_with_meta(user,account,blob).map(|(bytes,meta)|(bytes,meta.media_type)).map_err(|e|match e{
+                    UploadError::NotFound=>property("blobNotFound","","attachments"),
+                    UploadError::TooLarge=>error("tooLarge",""),
+                    _=>storage(e),
+                })
+            });
+            match draft{Ok(bytes)=>bytes,Err(failure)=>{refused.insert(cid.clone(),failure);continue;}}
+        }else{
+            let blob=row["blobId"].as_str().unwrap_or_default();
+            match owner.inbox.open(user,account,blob){
+                Ok(bytes)=>bytes,
+                Err(UploadError::NotFound)=>{refused.insert(cid.clone(),property("blobNotFound","","blobId"));continue;}
+                Err(UploadError::TooLarge)=>{refused.insert(cid.clone(),error("tooLarge",""));continue;}
+                Err(other)=>return Err(storage(other)),
+            }
         };
         if raw.len()>MAX_UPLOAD{
             refused.insert(cid.clone(),error("tooLarge",""));
@@ -217,7 +240,12 @@ fn run<P:AccountAppender>(
         done.insert(cid.clone(),json!({"id":indexed,"blobId":format!("m{indexed}"),
             "threadId":thread,"size":size}));
     }
+    let new=match state(&owner.account_db){
+        Ok(state)=>state,
+        Err(_) if wrote||owner.quarantined=>{owner.quarantined=true;old.clone()}
+        Err(e)=>return Err(storage(e)),
+    };
     Ok(json!({"accountId":account,"oldState":old,
-        "newState":state(&owner.account_db).map_err(storage)?,
+        "newState":new,
         "created":(!done.is_empty()).then_some(done),"notCreated":(!refused.is_empty()).then_some(refused)}))
 }

@@ -501,6 +501,41 @@ impl czlmail_gateway::protocol::email_import::AccountAppender for FixtureAppend 
     }
 }
 
+
+struct FixtureDraftAppend{db:Connection}
+impl czlmail_gateway::protocol::email_import::AccountAppender for FixtureDraftAppend{
+    fn ready(&mut self)->Result<(),czlmail_gateway::protocol::email_import::ImportError>{Ok(())}
+    fn multiple_mailboxes(&self)->bool{false}
+    fn draft_nonce(&mut self)->Option<[u8;16]>{Some([0xa7;16])}
+    fn now(&self)->chrono::DateTime<chrono::Utc>{
+        chrono::DateTime::parse_from_rfc3339("2026-12-14T02:00:00Z").unwrap().to_utc()
+    }
+    fn append(&mut self,folder:&str,bytes:&[u8],words:&BTreeSet<String>,received:chrono::DateTime<chrono::Utc>)
+        ->Result<czlmail_gateway::protocol::email_import::Appended,czlmail_gateway::protocol::email_import::ImportError>{
+        use czlmail_gateway::protocol::email_import::{Appended,ImportError};
+        assert_eq!(folder,"m1");
+        assert!(words.contains("$draft"));
+        let contents=std::str::from_utf8(bytes).unwrap();
+        assert!(contents.contains("X-Fixture: safe\r\n"));
+        assert!(contents.contains("multipart/mixed"));
+        assert!(contents.contains("Subject: Test draft\r\n"));
+        let at=received.format("%Y-%m-%d %H:%M:%S%.f+00:00").to_string();
+        (|| ->rusqlite::Result<()>{
+            let tx=self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            tx.execute("INSERT INTO emails(id,thread_id,received_at,size,keywords,seen,orphaned_from,
+                subject,preview,from_addr,to_addr,refs)
+                VALUES('draft-fixture','draft-thread',?,?,'{\"$draft\":true}',0,'','Test draft','','[]','[]','[]')",
+                params![at,bytes.len() as i64])?;
+            tx.execute("INSERT INTO memberships(mailbox_id,uid,email_id,mod_seq) VALUES('m1',901,'draft-fixture',0)",[])?;
+            let next:i64=tx.query_row("SELECT seq+1 FROM index_meta WHERE id=1",[],|r|r.get(0))?;
+            tx.execute("INSERT INTO changelog(seq,type,object_id,kind,created_at)
+                VALUES(?,'Email','draft-fixture','created',?)",params![next,at])?;
+            tx.execute("UPDATE index_meta SET seq=?,email_seq=? WHERE id=1",params![next,next])?;
+            tx.commit()
+        })().map(|_|Appended::Indexed("draft-fixture".into())).map_err(|_|ImportError::Storage)
+    }
+}
+
 struct FixtureBatchChange {
     db:Connection,
     observed:std::rc::Rc<RefCell<Vec<&'static str>>>,
@@ -916,6 +951,29 @@ Synthetic attachment bytes";
             "destroy":["import-fixture","import-fixture"]}),&updates);
         assert_eq!(response["methodResponses"][0][1]["destroyed"],json!(["import-fixture"]));
         assert_eq!(observed.borrow().as_slice(),["move","keywords","destroy"]);
+
+        let owning=czlmail_gateway::protocol::email_import::ImportService::from_owned_parts(
+            "demo".into(),ACCOUNT.into(),fixture.open(false).unwrap(),OwnedUploads::claim_existing(&blobs_dir).unwrap(),
+            FixtureDraftAppend{db:fixture.open(true).unwrap()});
+        let write=app.detached_full_mail(owning,
+            czlmail_gateway::protocol::batch_index::SqliteEmailChanges::new(
+                fixture.open(false).unwrap(),FixtureBatchChange{db:fixture.open(true).unwrap(),observed:observed.clone()}));
+        let mut routes=czlmail_gateway::protocol::DetachedRoutes::new();
+        routes.email_writes(&write).unwrap();
+        let envelope=json!({"accountId":ACCOUNT,
+            "create":{"draft":{"mailboxIds":{"m1":true},"keywords":{"$draft":true},
+                "from":[{"email":"demo@example.invalid"}],"to":[{"email":"recipient@example.invalid"}],
+                "subject":"Test draft","header:X-Fixture:asText":"safe", "textBody":[{"partId":"plain","type":"text/plain"}],
+                "bodyValues":{"plain":{"value":"detached draft"}},
+                "attachments":[{"blobId":id,"name":"fixture.eml"}]}}});
+        let result=app.bundle(json!([["Email/set",envelope,"compose"],
+            ["Email/get",{"accountId":ACCOUNT,"ids":["draft-fixture"],"properties":["subject"]},"read"]]),&routes);
+        assert_eq!(result["methodResponses"][0][1]["created"]["draft"]["id"],"draft-fixture");
+        assert_eq!(result["methodResponses"][1][1]["list"][0]["subject"],"Test draft");
+        let forbidden=app.bundle(json!([["Email/set",{"accountId":ACCOUNT,"create":{"bad":{
+            "mailboxIds":{"m1":true},"header:X-Fixture:asRaw":"valid\r\nInjected: invalid"}}},"bad"]]),&routes);
+        assert_eq!(forbidden["methodResponses"][0][1]["notCreated"]["bad"]["type"],"invalidProperties");
+
 
     }
     {

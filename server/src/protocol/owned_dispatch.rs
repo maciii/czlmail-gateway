@@ -1,6 +1,6 @@
 //! Explicit bounded multi-method JMAP composition for already owned fixture mounts.
 //! Does not open transports, credentials, sqlite files, or background workers.
-use super::{DetachedBatchEmailMount,DetachedIdentityMount,DetachedImportMount,DetachedKeywordMount,
+use super::{DetachedMailWriteMount,DetachedBatchEmailMount,DetachedIdentityMount,DetachedImportMount,DetachedKeywordMount,
     DetachedSubmissionMount,batch_email::OwnedEmailChanges,email_import::AccountAppender,
     identity_set::IdentityCommands,keyword_mount::DetachedMutationMount,keyword_writer::KeywordRecoveryBackend,
     submission_set::AccountDelivery};
@@ -35,6 +35,9 @@ impl<'a> DetachedRoutes<'a>{
         self.mounts.push(mount);
         Ok(())
     }
+    pub fn email_writes<A:AccountAppender,B:OwnedEmailChanges>(
+        &mut self,m:&'a DetachedMailWriteMount<A,B>,
+    )->Result<(),RouteError>{self.add(m)}
     pub fn email_batches<B:OwnedEmailChanges>(&mut self,m:&'a DetachedBatchEmailMount<B>)->Result<(),RouteError>{
         self.add(m)
     }

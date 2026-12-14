@@ -146,6 +146,11 @@ impl<A: Authenticator> Application<A> {
 
     /// Bind post-commit events to an account actively owned by this runner.
     /// No public request can mint a publisher or submit a state notification.
+
+    pub(crate) fn account_runner(&self,account:&str,lease:&RunnerLease)->bool{
+        self.gateway.event_owner(account,lease).is_ok()
+    }
+
     pub fn detached_emitter(
         &self, account: &str, lease: &RunnerLease, hub: &super::events::DetachedEventHub,
     ) -> Result<super::events::ScopedEventEmitter, super::events::EventsUnavailable> {
@@ -197,6 +202,14 @@ impl<A: Authenticator> Application<A> {
         &self, req: Request<Vec<u8>>, mount: &super::DetachedBatchEmailMount<B>,
     ) -> Option<Response<Vec<u8>>> {
         self.route_inner(req, super::owned_dispatch::Routing::Single(mount))
+    }
+
+
+    pub fn route_in_detached_mail_writes<A:super::email_import::AccountAppender,
+        B:super::batch_email::OwnedEmailChanges>(
+        &self,req:Request<Vec<u8>>,mount:&super::DetachedMailWriteMount<A,B>,
+    )->Option<Response<Vec<u8>>>{
+        self.route_inner(req,super::owned_dispatch::Routing::Single(mount))
     }
 
     pub fn route_in_detached_import_rehearsal<P: super::email_import::AccountAppender>(

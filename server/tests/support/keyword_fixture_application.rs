@@ -311,6 +311,14 @@ impl<'a, 'owner> FixtureApplication<'a, 'owner> {
         self.views.route_detached_cached_mail(req,&self.lease,now).unwrap()
     }
 
+
+    pub(super) fn detached_full_mail<A:czlmail_gateway::protocol::email_import::AccountAppender,
+            B:czlmail_gateway::protocol::batch_email::OwnedEmailChanges>(
+        &self,a:czlmail_gateway::protocol::email_import::ImportService<A>,b:B,
+    )->czlmail_gateway::protocol::DetachedMailWriteMount<A,B>{
+        czlmail_gateway::protocol::DetachedMailWriteMount::new(self.lease.clone(),a,b)
+    }
+
     pub(super) fn bundle(&self, calls: Value, routes:&czlmail_gateway::protocol::DetachedRoutes<'_>)->Value{
         let env=json!({"using":[CORE,MAIL],"methodCalls":calls});
         let req=Request::post("/jmap/api").body(serde_json::to_vec(&env).unwrap()).unwrap();

@@ -10,6 +10,16 @@ use crate::{admin_web::AdminWeb,legacy_boot::{BootError,DetachedSnapshot,Existin
     protocol::{Authenticator,DetachedRoutes,RunnerLease,Status,
         events::{DetachedEventHub,EventsUnavailable,ScopedEventEmitter,Subscription}}};
 
+
+use crate::mailindex::folder_sync::{self,FolderBase,Need,Observation,Plan,ResetUid,Stamps,SyncError,SyncPoint};
+
+pub struct FolderRevision{account:String,lease:RunnerLease,base:FolderBase}
+impl FolderRevision{pub fn point(&self)->SyncPoint{self.base.point()}}
+pub enum FolderResult{
+    Applied{states:Stamps,posted:bool},
+    NeedsProvider(Need),
+}
+
 pub const READ_HEADER_TIMEOUT:Duration=Duration::from_secs(10);
 pub const CLIENT_IDLE_TIMEOUT:Duration=Duration::from_secs(120);
 pub const SHUTDOWN_TIMEOUT:Duration=Duration::from_secs(15);
@@ -100,6 +110,40 @@ impl<A:Authenticator> DetachedHost<A>{
         self.workers.insert(account.into(),Worker{lease:lease.clone(),owner:Box::new(owner)});
         Ok(lease)
     }
+
+    /// The in-process worker obtains an owned baseline before reading a
+    /// detached observation. Untrusted HTTP data cannot mint this revision.
+    pub fn folder_revision(&self,account:&str,mailbox:&str)->Result<FolderRevision,SyncError>{
+        if self.quiescing{return Err(SyncError::Stale);}
+        let worker=self.workers.get(account).ok_or(SyncError::Stale)?;
+        let db=self.gateway.own_folder_sync_db(account,&worker.lease)?;
+        let base=folder_sync::snapshot(&db,mailbox)?;
+        Ok(FolderRevision{account:account.into(),lease:worker.lease.clone(),base})
+    }
+    pub fn commit_folder_observation(
+        &self,state:FolderRevision,report:Observation,at:DateTime<Utc>,
+    )->Result<FolderResult,SyncError>{
+        if self.quiescing{return Err(SyncError::Stale);}
+        let FolderRevision{account,lease,base}=state;
+        let mut db=self.gateway.own_folder_sync_db(&account,&lease)?;
+        let plan=match base.plan(report)?{
+            Plan::Need(need)=>return Ok(FolderResult::NeedsProvider(need)),
+            Plan::Flags(plan)=>plan,
+        };
+        let states=plan.commit(&mut db,at)?;
+        let posted=states.is_empty()||self.publisher(&account).is_ok_and(|p|p.committed(&states).is_ok());
+        // Post-commit notification failure is not permission to retry a write.
+        Ok(FolderResult::Applied{states,posted})
+    }
+    pub fn commit_same_mailbox_reset(
+        &self,state:FolderRevision,point:SyncPoint,rows:Vec<ResetUid>,at:DateTime<Utc>,
+    )->Result<(),SyncError>{
+        if self.quiescing{return Err(SyncError::Stale);}
+        let FolderRevision{account,lease,base}=state;
+        let mut db=self.gateway.own_folder_sync_db(&account,&lease)?;
+        base.reset_same_messages(&mut db,point,rows,at)
+    }
+
     pub fn retire(&mut self,account:&str)->bool{
         self.gateway.application().retire_runner(account);
         let Some(worker)=self.workers.get_mut(account) else{return true;};
