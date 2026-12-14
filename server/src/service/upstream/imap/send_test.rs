@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::dovecot_test::config;
-use super::{Options, Upstream, new_with_options};
+use super::{Options, SmtpTimeouts, Upstream, new_with_options};
 use crate::pkg::imapc::TLS_NONE;
 use crate::pkg::smtptest;
 use crate::service::mailindex::Store;
@@ -14,6 +14,10 @@ use crate::service::upstream::{
 };
 
 async fn upstream_for(host: &str, port: u16) -> (Arc<Upstream>, tempfile::TempDir) {
+    upstream_with(host, port, Options::default()).await
+}
+
+async fn upstream_with(host: &str, port: u16, opts: Options) -> (Arc<Upstream>, tempfile::TempDir) {
     let mut cfg = config("127.0.0.1:1", "user", "pass", None);
     cfg.email = "user@example.test".into();
     cfg.smtp = Endpoint {
@@ -24,7 +28,7 @@ async fn upstream_for(host: &str, port: u16) -> (Arc<Upstream>, tempfile::TempDi
     };
     let dir = tempfile::tempdir().unwrap();
     let idx = Arc::new(Store::open(dir.path(), &cfg.account_id).await.unwrap());
-    (new_with_options(cfg, idx, Options::default()), dir)
+    (new_with_options(cfg, idx, opts), dir)
 }
 
 fn msg(to: &[&str]) -> Outgoing {
@@ -186,4 +190,76 @@ async fn smtp_mailpit_envelope() {
         "envelope-only recipient missing: {:?}",
         got[0]
     );
+}
+
+fn short_timeouts(sign_in_ms: u64, io_ms: u64) -> Options {
+    Options {
+        smtp_timeouts: SmtpTimeouts {
+            sign_in: Duration::from_millis(sign_in_ms),
+            io: Duration::from_millis(io_ms),
+            quit: Duration::from_millis(200),
+        },
+        ..Options::default()
+    }
+}
+
+/// A delivered message stays delivered when the server never answers QUIT.
+#[tokio::test]
+async fn smtp_unanswered_quit_still_delivers() {
+    let fake = smtptest::new_fake().await;
+    fake.set_reply_async(Arc::new(|verb, _| {
+        Box::pin(async move {
+            if verb == "QUIT" {
+                std::future::pending::<()>().await;
+            }
+            String::new()
+        })
+    }));
+    let (host, port) = fake.host_port();
+    let (up, _d) = upstream_with(&host, port, short_timeouts(5_000, 5_000)).await;
+    let res = tokio::time::timeout(Duration::from_secs(3), up.send(&msg(&["a@example.test"])))
+        .await
+        .expect("send waits for QUIT");
+    assert!(res.is_ok(), "delivered message reported as failed: {res:?}");
+    assert_eq!(fake.messages().len(), 1);
+}
+
+/// Only signing in has an overall deadline: an upload that keeps moving may take
+/// longer.
+#[tokio::test]
+async fn smtp_slow_upload_is_not_cut() {
+    let fake = smtptest::new_fake().await;
+    fake.set_data_delay(Duration::from_millis(40));
+    let (host, port) = fake.host_port();
+    let (up, _d) = upstream_with(&host, port, short_timeouts(300, 3_000)).await;
+    let mut m = msg(&["a@example.test"]);
+    m.raw = b"From: user@example.test\r\nSubject: t\r\n\r\n".to_vec();
+    for i in 0..20 {
+        m.raw.extend_from_slice(format!("line {i}\r\n").as_bytes());
+    }
+    let start = std::time::Instant::now();
+    up.send(&m).await.unwrap();
+    assert!(
+        start.elapsed() > Duration::from_millis(300),
+        "the upload was not slower than the sign-in deadline"
+    );
+    assert_eq!(fake.messages().len(), 1);
+}
+
+/// A server that stops answering after the data reports the DATA stage.
+#[tokio::test]
+async fn smtp_data_timeout_reports_data_stage() {
+    let fake = smtptest::new_fake().await;
+    fake.set_reply_async(Arc::new(|verb, _| {
+        Box::pin(async move {
+            if verb == "DATA" {
+                std::future::pending::<()>().await;
+            }
+            String::new()
+        })
+    }));
+    let (host, port) = fake.host_port();
+    let (up, _d) = upstream_with(&host, port, short_timeouts(5_000, 300)).await;
+    let err = up.send(&msg(&["a@example.test"])).await.unwrap_err();
+    assert_eq!(err.stage, STAGE_DATA, "{err:?}");
 }

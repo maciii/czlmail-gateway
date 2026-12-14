@@ -21,10 +21,37 @@ use crate::service::upstream::{
     STAGE_MAIL, STAGE_RCPT, SendError, Sender, SmtpReply, classify, smtp_code,
 };
 
-/// Bounds one SMTP transaction.
+/// Bounds connecting and signing in for a send, and each reply or write after it.
 pub(super) const SEND_TIMEOUT: Duration = Duration::from_secs(120);
 /// Bounds each reply while connecting and signing in.
 const DIAL_TIMEOUT: Duration = Duration::from_secs(120);
+/// Bounds QUIT after a delivered message; its outcome does not matter.
+const QUIT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The message data is written in pieces of this size, each within the client's
+/// timeout, so a slow but moving upload is not cut.
+const DATA_CHUNK: usize = 64 << 10;
+
+/// The timeouts of a send. As in Go, only connecting and signing in have an overall
+/// deadline; the transaction after it may take as long as the server keeps
+/// answering, each reply and each piece of the upload within `io`.
+#[derive(Clone, Copy, Debug)]
+pub struct SmtpTimeouts {
+    /// Connect, greeting, EHLO, TLS and AUTH together.
+    pub sign_in: Duration,
+    /// Each reply and each write of the transaction.
+    pub io: Duration,
+    pub quit: Duration,
+}
+
+impl Default for SmtpTimeouts {
+    fn default() -> Self {
+        Self {
+            sign_in: SEND_TIMEOUT,
+            io: SEND_TIMEOUT,
+            quit: QUIT_TIMEOUT,
+        }
+    }
+}
 
 /// An SMTP client failure other than a reply.
 #[derive(Debug, thiserror::Error)]
@@ -254,14 +281,11 @@ impl SmtpClient {
         out.extend_from_slice(b".");
         let timeout = self.timeout;
         let s = self.stream()?;
-        match tokio::time::timeout(timeout, async {
-            s.write_all(&out).await?;
-            s.flush().await
-        })
-        .await
-        {
-            Ok(r) => r?,
-            Err(e) => return Err(SmtpError::Timeout(timeout, e)),
+        for chunk in out.chunks(DATA_CHUNK) {
+            match tokio::time::timeout(timeout, s.write_all(chunk)).await {
+                Ok(r) => r?,
+                Err(e) => return Err(SmtpError::Timeout(timeout, e)),
+            }
         }
         self.write_line("").await?;
         let (code, msg) = self.read_reply().await?;
@@ -522,41 +546,40 @@ impl Upstream {
                 ..SendError::default()
             });
         }
-        let run = async {
-            let (c, _) = dial_smtp(&self.cfg).await;
-            let mut c = match c {
-                Ok(c) => c,
-                Err(e) => {
-                    let (code, reply) = smtp_code(&e);
-                    return Err(SendError {
-                        stage: STAGE_CONNECT,
-                        code,
-                        reply,
-                        err: Some(Box::new(e)),
-                        ..SendError::default()
-                    });
-                }
-            };
-            let res = transact(&mut c, msg).await;
-            match &res {
-                Ok(_) => {
-                    c.quit().await;
-                    tracing::info!(account = %self.cfg.account_id, email = %msg.email_id, recipients = msg.rcpt_to.len(), "smtp send accepted");
-                }
-                Err(e) => {
-                    tracing::warn!(account = %self.cfg.account_id, email = %msg.email_id, err = %e, "smtp send failed");
-                }
+        let t = self.opts.smtp_timeouts;
+        let mut c = match tokio::time::timeout(t.sign_in, dial_smtp(&self.cfg)).await {
+            Ok((Ok(c), _)) => c,
+            Ok((Err(e), _)) => {
+                let (code, reply) = smtp_code(&e);
+                return Err(SendError {
+                    stage: STAGE_CONNECT,
+                    code,
+                    reply,
+                    err: Some(Box::new(e)),
+                    ..SendError::default()
+                });
             }
-            res
+            Err(e) => {
+                return Err(SendError {
+                    stage: STAGE_CONNECT,
+                    err: Some(Box::new(SmtpError::Timeout(t.sign_in, e))),
+                    ..SendError::default()
+                });
+            }
         };
-        match tokio::time::timeout(SEND_TIMEOUT, run).await {
-            Ok(r) => r,
-            Err(e) => Err(SendError {
-                stage: STAGE_CONNECT,
-                err: Some(Box::new(SmtpError::Timeout(SEND_TIMEOUT, e))),
-                ..SendError::default()
-            }),
+        c.timeout = t.io;
+        let res = transact(&mut c, msg).await;
+        match &res {
+            Ok(_) => {
+                // The message is delivered; a slow or failed QUIT changes nothing.
+                let _ = tokio::time::timeout(t.quit, c.quit()).await;
+                tracing::info!(account = %self.cfg.account_id, email = %msg.email_id, recipients = msg.rcpt_to.len(), "smtp send accepted");
+            }
+            Err(e) => {
+                tracing::warn!(account = %self.cfg.account_id, email = %msg.email_id, err = %e, "smtp send failed");
+            }
         }
+        res
     }
 }
 
