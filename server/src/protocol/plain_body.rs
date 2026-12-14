@@ -12,9 +12,14 @@ const MAX_ENTRIES: usize = 32;
 #[derive(Default)]
 pub struct PlainSections {
     entries: BTreeMap<Key, String>,
+    cache: BTreeMap<String,super::cached_mail::OwnedRead>,
     bytes: usize,
 }
 impl PlainSections {
+    pub(super) fn mount_cache(&mut self,account:String,reader:super::cached_mail::OwnedRead){
+        self.cache.insert(account,reader);
+    }
+    pub(super) fn has_cache(&self,account:&str)->bool{self.cache.contains_key(account)}
     /// Accepts caller-owned decoded UTF-8 text only for the supported unencoded
     /// section. Identifiers are opaque map keys; none become paths or URLs.
     pub fn insert(&mut self, account: &str, email: &str, section: &str, data: String) -> bool {
@@ -290,6 +295,125 @@ fn descriptor(n: &Node, email: &str, picks: &[&str]) -> Value {
     Value::Object(obj)
 }
 
+/// RFC 8621 grouping of a decoded BODYSTRUCTURE tree. The Go methods
+/// stop collecting into selected text/HTML lists locally inside alternatives.
+struct Views<'a>{text:Vec<&'a Node>,html:Vec<&'a Node>,attachments:Vec<&'a Node>}
+fn stored_name(n:&Node)->Option<&String>{
+    [&n.disp_params,&n.params].iter().find_map(|p|
+        ["filename","name","filename*","name*"].iter().find_map(|k|p.get(*k).filter(|v|!v.is_empty())))
+}
+fn collect_views<'a>(nodes:&'a [Node],kind:&str,alternative:bool,
+    mut use_text:bool,mut use_html:bool,out:&mut Views<'a>){
+    let old_text=out.text.len();
+    let old_html=out.html.len();
+    for (i,p) in nodes.iter().enumerate(){
+        let media=matches!(p.kind.as_str(),"audio"|"image"|"video");
+        let plain=p.kind=="text"&&p.subtype=="plain";
+        let html=p.kind=="text"&&p.subtype=="html";
+        let inline=p.disposition!="attachment"&&(plain||html||media)&&
+            (i==0||(kind!="related"&&(media||stored_name(p).is_none())));
+        if p.kind=="multipart"{
+            collect_views(&p.parts,&p.subtype,alternative||p.subtype=="alternative",use_text,use_html,out);
+        }else if inline{
+            if kind=="alternative"{
+                if plain&&use_text{out.text.push(p);}
+                else if html&&use_html{out.html.push(p);}
+                else if !plain&&!html{out.attachments.push(p);}
+                continue;
+            }
+            if alternative{
+                if plain{use_html=false;}
+                if html{use_text=false;}
+            }
+            if use_text{out.text.push(p);}
+            if use_html{out.html.push(p);}
+            if (!use_text||!use_html)&&media{out.attachments.push(p);}
+        }else{out.attachments.push(p);}
+    }
+    if kind=="alternative"&&use_text&&use_html{
+        if old_text==out.text.len()&&old_html!=out.html.len(){out.text.extend_from_slice(&out.html[old_html..]);}
+        if old_html==out.html.len()&&old_text!=out.text.len(){out.html.extend_from_slice(&out.text[old_text..]);}
+    }
+}
+fn decoded_cached_text(bytes:Vec<u8>,n:&Node)->(String,bool){
+    let cs=charset(n).unwrap_or_default();
+    match cs.as_str(){
+        ""|"utf8"|"utf-8"=>{
+            let problem=std::str::from_utf8(&bytes).is_err();
+            (String::from_utf8_lossy(&bytes).into_owned(),problem)
+        }
+        "ascii"|"us-ascii"=>{
+            let problem=!bytes.is_ascii();
+            (bytes.into_iter().map(|b|if b.is_ascii(){char::from(b)}else{'\u{fffd}'}).collect(),problem)
+        }
+        "latin1"|"latin-1"|"iso-8859-1"=>(bytes.into_iter().map(char::from).collect(),false),
+        _=>(String::from_utf8_lossy(&bytes).into_owned(),true),
+    }
+}
+fn render_cache(
+    source:&super::cached_mail::OwnedRead,email:&str,root:&Node,
+    fields:&std::collections::HashSet<&str>,picks:&[&str],args:&Value,
+    remaining:&mut usize,
+)->Result<Map<String,Value>,Value>{
+    let mut views=Views{text:Vec::new(),html:Vec::new(),attachments:Vec::new()};
+    collect_views(std::slice::from_ref(root),"mixed",false,true,true,&mut views);
+    let descriptors=|nodes:&[&Node]|Value::Array(nodes.iter().map(|n|descriptor(n,email,picks)).collect());
+    let mut out=Map::new();
+    for &name in fields{
+        let value=match name{
+            "bodyStructure"=>descriptor(root,email,picks),
+            "textBody"=>descriptors(&views.text),
+            "htmlBody"=>descriptors(&views.html),
+            "attachments"=>descriptors(&views.attachments),
+            "bodyValues"=>{
+                let mut selected=BTreeMap::new();
+                let (all,want_text,want_html)=(args["fetchAllBodyValues"]==true,
+                    args["fetchTextBodyValues"]==true,args["fetchHTMLBodyValues"]==true);
+                if all{
+                    let mut todo=vec![root];
+                    while let Some(n)=todo.pop(){
+                        if n.kind=="text"{selected.insert(n.path.as_str(),n);}
+                        todo.extend(&n.parts);
+                    }
+                }else{
+                    if want_text{selected.extend(views.text.iter().copied().filter(|n|n.kind=="text").map(|n|(n.path.as_str(),n)));}
+                    if want_html{selected.extend(views.html.iter().copied().filter(|n|n.kind=="text").map(|n|(n.path.as_str(),n)));}
+                }
+                let mut values=Map::new();
+                let now:chrono::DateTime<chrono::Utc>=std::time::SystemTime::now().into();
+                for (path,node) in selected{
+                    if *remaining==0{return Err(json!({"type":"requestTooLarge"}));}
+                    let bytes=source.open_body_value(&format!("p{email}.{path}"),now.clone())
+                        .map_err(|_|json!({"type":"serverUnavailable"}))?;
+                    let (text,problem)=decoded_cached_text(bytes,node);
+                    *remaining=remaining.checked_sub(text.len()).ok_or_else(||json!({"type":"requestTooLarge"}))?;
+                    let req=args["maxBodyValueBytes"].as_u64().and_then(|n|usize::try_from(n).ok()).unwrap_or(0);
+                    let mut end=if req>0{req.min(text.len())}else{text.len()};
+                    while !text.is_char_boundary(end){end-=1;}
+                    values.insert(path.into(),json!({"value":&text[..end],
+                        "isEncodingProblem":problem,"isTruncated":end<text.len()}));
+                }
+                Value::Object(values)
+            }
+            _=>continue,
+        };
+        out.insert(name.into(),value);
+    }
+    Ok(out)
+}
+
+fn validate_cached(n:&Node,depth:usize,budget:&mut usize,paths:&mut std::collections::BTreeSet<String>)->bool{
+    if *budget==0||depth>12||n.parts.len()>64||!token(&n.kind)||!token(&n.subtype)||
+        !(0..=(1_i64<<40)).contains(&n.size){return false;}
+    *budget-=1;
+    if n.kind=="multipart"{
+        !n.parts.is_empty()&&n.parts.iter().all(|c|validate_cached(c,depth+1,budget,paths))
+    }else{
+        n.parts.is_empty()&&!n.path.is_empty()&&n.path.len()<=72&&
+            n.path.split('.').all(|p|!p.is_empty()&&p.bytes().all(|b|b.is_ascii_digit()))&&paths.insert(n.path.clone())
+    }
+}
+
 pub(super) fn project(
     source: &PlainSections,
     account: &str,
@@ -298,11 +422,20 @@ pub(super) fn project(
     fields: &std::collections::HashSet<&str>,
     picks: &[&str],
     args: &Value,
+    pot:&mut usize,
 ) -> Result<Map<String, Value>, Value> {
-    if structure.len() > 16 * 1024 {
+    let cache=source.cache.get(account);
+    if structure.len() > if cache.is_some(){256*1024}else{16*1024} {
         return Err(unsupported());
     }
     let root: Node = serde_json::from_str(structure).map_err(|_| unsupported())?;
+    if let Some(cache)=cache{
+        let mut cap=512;
+        if !validate_cached(&root,0,&mut cap,&mut std::collections::BTreeSet::new()){
+            return Err(unsupported());
+        }
+        return render_cache(cache,email,&root,fields,picks,args,pot);
+    }
     let parts = classify(&root).ok_or_else(unsupported)?;
     let mut out = Map::new();
     for &name in fields {

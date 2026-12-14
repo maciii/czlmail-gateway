@@ -129,6 +129,10 @@ pub struct ExistingGateway<A> {
     snapshot: DetachedSnapshot,
     application: Application<A>,
     admin_web: Option<AdminWeb>,
+    public:serde_json::Value,
+    started:chrono::DateTime<chrono::Utc>,
+    base:String,
+    version:String,
 }
 
 impl<A: Authenticator> ExistingGateway<A> {
@@ -144,9 +148,25 @@ impl<A: Authenticator> ExistingGateway<A> {
         let base = public.get("GATEWAY_BASE_URL").ok_or(BootError::PublicConfig)?;
         let application = Application::open(&snapshot.path, base.trim(), version, auth)
             .map_err(|_| BootError::Application)?;
-        Ok(Self { snapshot, application, admin_web: None })
+        let base=startup::origin(base.trim()).map_err(|_|BootError::PublicConfig)?;
+        let started:chrono::DateTime<chrono::Utc>=std::time::SystemTime::now().into();
+        Ok(Self{snapshot,application,admin_web:None,public:projected["public"].clone(),
+            started,base,version:version.into()})
     }
 
+
+    #[cfg(feature="socket-host")]
+    pub(crate) fn configured_listener(&self)->&str{
+        self.public.as_array().into_iter().flatten().find(|row|row["name"]=="GATEWAY_LISTEN")
+            .and_then(|row|row["value"].as_str()).unwrap_or(":8080")
+    }
+
+    pub(crate) fn detached_system_status(&self,req:&Request<Vec<u8>>,online:usize)->Option<Response<Vec<u8>>>{
+        let view=crate::protocol::system_read::SystemSnapshot{root:&self.snapshot.path,env:&self.public,
+            version:&self.version,base:&self.base,since:&self.started,online,
+            web:self.admin_web.as_ref().is_some_and(AdminWeb::installed)};
+        self.application.route_in_detached_system_rehearsal(req,view)
+    }
 
     pub(crate) fn application_ref(&self) -> &Application<A> {&self.application}
 
@@ -243,6 +263,31 @@ impl<A: Authenticator> ExistingGateway<A> {
 
     /// Explicit mail download from the same already claimed detached snapshot.
     /// The ordinary route stays unchanged; no real provider is opened.
+
+    /// Bind optional retained m/p sources to the same independently observed
+    /// catalogue user and worker lease, never a client-supplied path.
+    pub fn mount_detached_import_cache<P:crate::protocol::email_import::AccountAppender>(
+        &self,import:&mut crate::protocol::email_import::ImportService<P>,
+        lease:&crate::protocol::RunnerLease,
+    )->Result<(),BootError>{
+        let account=import.account();
+        if !self.application.runner_matches_user(account,import.user(),lease){
+            return Err(BootError::Application);
+        }
+        let source=crate::protocol::cached_mail::OwnedRead::bound(
+            self.snapshot.path.clone(),account.to_owned(),lease.clone());
+        import.bind_cache(source).map_err(|_|BootError::Application)
+    }
+
+    pub(crate) fn install_detached_cached_values(&mut self,account:&str,lease:&crate::protocol::RunnerLease)
+        ->Result<(),BootError>{
+        if !self.application.account_runner(account,lease){return Err(BootError::Application);}
+        let path=self.snapshot.path.clone();
+        self.application.mount_detached_cached_values(account.into(),
+            crate::protocol::cached_mail::OwnedRead::bound(path,account.into(),lease.clone()));
+        Ok(())
+    }
+    
     pub fn route_detached_cached_mail(
         &self,req:Request<Vec<u8>>,lease:&crate::protocol::RunnerLease,now:chrono::DateTime<chrono::Utc>,
     )->Option<Response<Vec<u8>>>{
@@ -258,7 +303,7 @@ impl<A: Authenticator> ExistingGateway<A> {
     /// Before calling, drop all runner/mount backends and requests still owned
     /// by the caller. Until a production scheduler exists this type has none.
     pub fn close(self) -> DetachedSnapshot {
-        let Self { snapshot, application, admin_web: _ } = self;
+        let Self { snapshot, application,.. } = self;
         drop(application);
         snapshot
     }

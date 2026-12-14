@@ -8,6 +8,30 @@ use serde::Deserialize;
 use sha2::{Digest,Sha256};
 use std::{fs,io::{self,Read},path::{Path,PathBuf}};
 
+
+pub(crate) struct OwnedRead{
+    root:PathBuf,
+    account:String,
+    lease:super::RunnerLease,
+}
+impl OwnedRead{
+    pub(crate) fn bound(root:PathBuf,account:String,lease:super::RunnerLease)->Self{
+        Self{root,account,lease}
+    }
+    pub(super) fn open_body_value(&self,id:&str,now:DateTime<Utc>)->Result<Vec<u8>,crate::uploads::UploadError>{
+        if !self.lease.live(){return Err(crate::uploads::UploadError::Storage);}
+        body(&self.root,&self.account,id,now,Some(256*1024)).map_err(|_|crate::uploads::UploadError::Storage)
+    }
+    pub(super) fn open(&self,id:&str,now:DateTime<Utc>)->Result<Vec<u8>,crate::uploads::UploadError>{
+        if !self.lease.live(){return Err(crate::uploads::UploadError::Storage);}
+        match body(&self.root,&self.account,id,now,None){
+            Ok(bytes)=>Ok(bytes),
+            Err(Failure::Missing)=>Err(crate::uploads::UploadError::NotFound),
+            Err(_)=>Err(crate::uploads::UploadError::Storage),
+        }
+    }
+}
+
 const MAX_FILES:usize=8192;
 const MAX_LAYOUT:usize=256*1024;
 const MAX_SECTION:usize=72;
@@ -77,15 +101,15 @@ fn latest(root:&Path,account:&str,key:&str)->Result<PathBuf,Failure>{
     }
     best.map(|(_,p)|p).ok_or(Failure::Missing)
 }
-fn bounded_file(path:&Path)->Result<Vec<u8>,Failure>{
+fn bounded_file(path:&Path,limit:usize)->Result<Vec<u8>,Failure>{
     // A detached root must remain solely owned by the host for this temporary
     // graph. Metadata checks are not a defence against concurrent path swaps.
     let m=fs::symlink_metadata(path).map_err(missing)?;
-    if !ordinary(&m)||!m.is_file()||m.len()>MAX_UPLOAD as u64{return Err(Failure::Storage);}
+    if !ordinary(&m)||!m.is_file()||m.len()>limit as u64{return Err(Failure::Storage);}
     let f=fs::File::open(path).map_err(missing)?;
     let mut bytes=Vec::new();
-    f.take(MAX_UPLOAD as u64+1).read_to_end(&mut bytes).map_err(missing)?;
-    if bytes.len()>MAX_UPLOAD{return Err(Failure::Storage);}
+    f.take(limit as u64+1).read_to_end(&mut bytes).map_err(missing)?;
+    if bytes.len()>limit{return Err(Failure::Storage);}
     Ok(bytes)
 }
 #[derive(Deserialize)]
@@ -144,7 +168,8 @@ fn quoted(bytes:&[u8])->Option<Vec<u8>>{
     }
     Some(out)
 }
-fn body(root:&Path,account:&str,blob:&str,now:DateTime<Utc>)->Result<Vec<u8>,Failure>{
+fn body(root:&Path,account:&str,blob:&str,now:DateTime<Utc>,budget:Option<usize>)->Result<Vec<u8>,Failure>{
+    let cap=budget.unwrap_or(MAX_UPLOAD);
     let key=Key::parse(blob).ok_or(Failure::Missing)?;
     let idx=Index::open(root,account).map_err(|_|Failure::Unavailable)?;
     if !idx.ready().map_err(|_|Failure::Storage)?{return Err(Failure::Unavailable);}
@@ -155,19 +180,38 @@ fn body(root:&Path,account:&str,blob:&str,now:DateTime<Utc>)->Result<Vec<u8>,Fai
             .and_then(|s|DateTime::parse_from_rfc3339(&s).ok()).ok_or(Failure::Missing)?;
         if parsed.with_timezone(&Utc)<=cutoff{return Err(Failure::Missing);}
     }
-    let transfer=if key.section.is_empty(){String::new()}else{encoding(&stored,key.section)?};
-    let path=latest(root,account,&key.digest())?;
-    let bytes=bounded_file(&path)?;
-    match transfer.as_str(){
-        ""|"7bit"|"8bit"|"binary"=>Ok(bytes),
-        "base64"=>base64(&bytes).ok_or(Failure::Storage),
-        "quoted-printable"=>quoted(&bytes).ok_or(Failure::Storage),
+    if key.section.is_empty(){
+        return bounded_file(&latest(root,account,&key.digest())?,cap);
+    }
+    if let Ok(transfer)=encoding(&stored,key.section){
+        match latest(root,account,&key.digest()){
+            Ok(path)=>{
+                let bytes=bounded_file(&path,cap)?;
+                return decode_section(&transfer,&bytes);
+            }
+            Err(Failure::Missing)=>(),
+            Err(e)=>return Err(e),
+        }
+    }
+    // No provider lookup: recover only from a complete existing raw-cache
+    // entry of the authenticated account and only inside the draft grace.
+    let complete=Key{id:key.id,section:""};
+    let raw=bounded_file(&latest(root,account,&complete.digest())?,budget.map_or(MAX_UPLOAD,|_|2*1024*1024))?;
+    let section=super::raw_mime::section(&raw,key.section).ok_or(Failure::Missing)?;
+    if section.bytes.len()>cap{return Err(Failure::Storage);}
+    decode_section(&section.encoding,section.bytes)
+}
+fn decode_section(transfer:&str,bytes:&[u8])->Result<Vec<u8>,Failure>{
+    match transfer{
+        ""|"7bit"|"8bit"|"binary"=>Ok(bytes.to_vec()),
+        "base64"=>base64(bytes).ok_or(Failure::Storage),
+        "quoted-printable"=>quoted(bytes).ok_or(Failure::Storage),
         _=>Err(Failure::Missing),
     }
 }
 pub(crate) fn serve(req:&Request<Vec<u8>>,root:&Path,account:&str,blob:&str,name:&str,
     now:DateTime<Utc>)->Response<Vec<u8>>{
-    let value=match body(root,account,blob,now){
+    let value=match body(root,account,blob,now,None){
         Ok(bytes)=>return blob_routes::attachment(req,bytes,name,&blob_routes::download_media(req)),
         Err(Failure::Missing)=>problem(StatusCode::NOT_FOUND,"about:blank",40421,
             "blob_not_found","The blob does not exist."),

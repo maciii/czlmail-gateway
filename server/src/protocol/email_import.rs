@@ -40,6 +40,7 @@ pub trait AccountAppender {
 struct Bound<P> {
     account_db:Connection,
     inbox:OwnedUploads,
+    cache:Option<super::cached_mail::OwnedRead>,
     provider:P,
     quarantined:bool,
 }
@@ -53,11 +54,16 @@ impl<P:AccountAppender> ImportService<P> {
     pub fn from_owned_parts(
         user:String,account:String,account_db:Connection,inbox:OwnedUploads,provider:P,
     )->Self{
-        Self{user,account,backend:Mutex::new(Bound{account_db,inbox,provider,quarantined:false})}
+        Self{user,account,backend:Mutex::new(Bound{account_db,inbox,cache:None,provider,quarantined:false})}
     }
     pub(super) fn write_blocked(&self)->bool{self.backend.lock().map_or(true,|b|b.quarantined)}
-    pub(super) fn user(&self)->&str {&self.user}
-    pub(super) fn account(&self)->&str {&self.account}
+    pub(crate) fn bind_cache(&mut self,source:super::cached_mail::OwnedRead)->Result<(),UploadError>{
+        let owned=self.backend.get_mut().map_err(|_|UploadError::Storage)?;
+        if owned.cache.is_some(){return Err(UploadError::Storage);}
+        owned.cache=Some(source);Ok(())
+    }
+    pub(crate) fn user(&self)->&str {&self.user}
+    pub(crate) fn account(&self)->&str {&self.account}
 
     pub fn import(&self,args:&Value,ids:&mut BTreeMap<String,String>)->Result<Value,Value>{
         if args["accountId"].as_str()!=Some(self.account.as_str()){return Err(error("accountNotFound",""));}
@@ -70,6 +76,18 @@ impl<P:AccountAppender> ImportService<P> {
         run(&self.user,&self.account,&mut owner,args,ids,true)
     }
 }
+
+impl<P:AccountAppender> Bound<P>{
+    fn open_blob(&self,user:&str,account:&str,blob:&str)->Result<(Vec<u8>,String),UploadError>{
+        if blob.starts_with(['m','p']){
+            let file=self.cache.as_ref().ok_or(UploadError::NotFound)?
+                .open(blob,self.provider.now())?;
+            return Ok((file,String::new()));
+        }
+        self.inbox.open_with_meta(user,account,blob).map(|(bytes,meta)|(bytes,meta.media_type))
+    }
+}
+
 fn error(kind:&str,detail:&str)->Value{
     if detail.is_empty(){json!({"type":kind})}else{json!({"type":kind,"description":detail})}
 }
@@ -170,7 +188,7 @@ fn run<P:AccountAppender>(
                 continue;
             };
             let draft=super::draft_mime::compose(row,owner.provider.now(),nonce,|blob|{
-                owner.inbox.open_with_meta(user,account,blob).map(|(bytes,meta)|(bytes,meta.media_type)).map_err(|e|match e{
+                owner.open_blob(user,account,blob).map_err(|e|match e{
                     UploadError::NotFound=>property("blobNotFound","","attachments"),
                     UploadError::TooLarge=>error("tooLarge",""),
                     _=>storage(e),
@@ -179,8 +197,8 @@ fn run<P:AccountAppender>(
             match draft{Ok(bytes)=>bytes,Err(failure)=>{refused.insert(cid.clone(),failure);continue;}}
         }else{
             let blob=row["blobId"].as_str().unwrap_or_default();
-            match owner.inbox.open(user,account,blob){
-                Ok(bytes)=>bytes,
+            match owner.open_blob(user,account,blob){
+                Ok((bytes,_))=>bytes,
                 Err(UploadError::NotFound)=>{refused.insert(cid.clone(),property("blobNotFound","","blobId"));continue;}
                 Err(UploadError::TooLarge)=>{refused.insert(cid.clone(),error("tooLarge",""));continue;}
                 Err(other)=>return Err(storage(other)),

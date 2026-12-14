@@ -14,6 +14,14 @@ pub mod legacy_boot;
 pub mod gateway_host;
 
 #[cfg(feature = "offline-protocol")]
+pub mod trusted_transport;
+
+#[cfg(feature = "socket-host")]
+mod http1_wire;
+#[cfg(feature = "socket-host")]
+pub mod server_transport;
+
+#[cfg(feature = "offline-protocol")]
 pub mod legacy_rotation;
 
 #[cfg(feature = "offline-protocol")]

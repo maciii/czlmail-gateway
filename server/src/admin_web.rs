@@ -16,6 +16,8 @@ pub struct AdminWeb {
 }
 
 impl AdminWeb {
+    pub(crate) fn installed(&self)->bool{self.assets.is_some()}
+
     pub fn not_installed() -> Self { Self { assets: None } }
 
     /// Files come from a trusted static build process, never a request path,

@@ -25,9 +25,13 @@ pub(super) fn get(
         return Err(invalid("maxBodyValueBytes must not be negative"));
     }
     let unsupported = || json!({"type":"unknownMethod"});
-    let Some(props) = args["properties"].as_array() else {
-        return Err(unsupported());
-    };
+    let cache=args["accountId"].as_str().is_some_and(|id|plain.is_some_and(|p|p.has_cache(id)));
+    let defaults=json!(["id","blobId","threadId","mailboxIds","keywords","size","receivedAt",
+        "messageId","inReplyTo","references","sender","from","to","cc","bcc","replyTo","subject",
+        "sentAt","hasAttachment","preview","bodyValues","textBody","htmlBody","attachments"]);
+    let props=if args["properties"].is_null()&&cache{
+        defaults.as_array().expect("default fields")
+    }else{args["properties"].as_array().ok_or_else(unsupported)?};
     if plain.is_none() && !args["bodyProperties"].is_null() {
         return Err(unsupported());
     }
@@ -81,6 +85,7 @@ pub(super) fn get(
         )
         .map_err(|e| Error::Storage(e).method_error())?;
     let mut list = Vec::with_capacity(snapshot.list.len());
+    let mut pot=1024*1024;
     for email in snapshot.list {
         let mut obj = json!({"id":email.id});
         for &name in &fields {
@@ -106,7 +111,7 @@ pub(super) fn get(
             let account = args["accountId"].as_str().ok_or_else(unsupported)?;
             let structure = email.body_structure.as_deref().ok_or_else(unsupported)?;
             let body_fields = super::plain_body::project(
-                text, account, &email.id, structure, &fields, &picks, &args,
+                text, account, &email.id, structure, &fields, &picks, &args,&mut pot,
             )?;
             obj.as_object_mut()
                 .expect("Email object")

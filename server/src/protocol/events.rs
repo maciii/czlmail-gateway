@@ -100,6 +100,13 @@ impl DetachedEventHub {
 
     /// Internal hook for entitlement/account changes or credential revocation.
     /// No HTTP method can invoke this function.
+    pub fn online_count(&self)->usize{
+        self.running.lock().map_or(0,|g|{
+            if g.closed{return 0;}
+            g.viewers.iter().filter(|weak|weak.upgrade().is_some_and(|v|v.lock().is_ok_and(|v|!v.finished))).count()
+        })
+    }
+
     pub fn end_user(&self, user: &str) -> Result<(), EventsUnavailable> {
         let running = self.running.lock().map_err(|_| EventsUnavailable)?;
         for weak in running.viewers.iter() {

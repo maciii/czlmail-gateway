@@ -20,6 +20,7 @@ pub(super) struct GatewayInfo {
 pub(crate) enum DetachedRequestTarget{
     Events,
     Task,
+    System,
     MailCache(String),
     UploadOrDownload,
     JmapRequest,
@@ -29,6 +30,7 @@ pub(crate) fn classify_detached_request(req:&Request<Vec<u8>>)->DetachedRequestT
     use super::blob_routes::{Target,target};
     if req.method()==Method::GET&&req.uri().path()=="/jmap/eventsource"{return DetachedRequestTarget::Events;}
     if super::admin_tasks::target(req).is_some(){return DetachedRequestTarget::Task;}
+    if req.method()==Method::GET&&req.uri().path()=="/api/admin/system"{return DetachedRequestTarget::System;}
     if let Some(blob)=target(req){
         return match blob{
             Target::Download{account,id,..} if id.starts_with(['m','p'])=>
@@ -61,6 +63,10 @@ impl<A: Authenticator> Application<A> {
     }
     /// Explicit read-only admin adapter. The caller owns session resolution;
     /// this does not create or authenticate real sessions.
+    pub(crate) fn mount_detached_cached_values(&mut self,account:String,source:super::cached_mail::OwnedRead){
+        self.gateway.plain.get_or_insert_with(Default::default).mount_cache(account,source);
+    }
+
     pub fn install_detached_admin_reads(&mut self, port: impl super::AdminSessionPort + 'static) {
         self.gateway.install_admin_reads(port);
     }
@@ -123,6 +129,11 @@ impl<A: Authenticator> Application<A> {
     }
 
 
+    pub(crate) fn route_in_detached_system_rehearsal(&self,req:&Request<Vec<u8>>,
+        view:super::system_read::SystemSnapshot<'_>)->Option<Response<Vec<u8>>>{
+        self.gateway.route_detached_system(req,view).map(super::blob_routes::to_wire)
+    }
+
     pub(crate) fn route_in_detached_task_rehearsal(
         &self,req:&Request<Vec<u8>>,now:chrono::DateTime<chrono::Utc>,
         finish:impl FnOnce()->chrono::DateTime<chrono::Utc>,
@@ -146,6 +157,11 @@ impl<A: Authenticator> Application<A> {
 
     /// Bind post-commit events to an account actively owned by this runner.
     /// No public request can mint a publisher or submit a state notification.
+
+
+    pub(crate) fn runner_matches_user(&self,account:&str,user:&str,lease:&RunnerLease)->bool{
+        self.gateway.event_owner(account,lease).is_ok_and(|owner|owner==user)
+    }
 
     pub(crate) fn account_runner(&self,account:&str,lease:&RunnerLease)->bool{
         self.gateway.event_owner(account,lease).is_ok()

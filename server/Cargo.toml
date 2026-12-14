@@ -6,6 +6,7 @@ edition = "2024"
 rust-version = "1.100"
 
 [features]
+socket-host = ["offline-protocol"]
 offline-protocol = ["dep:http","dep:serde","dep:sha2","dep:chrono","dep:argon2","dep:headers"]
 
 [dependencies]

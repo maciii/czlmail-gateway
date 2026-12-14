@@ -402,6 +402,12 @@ impl<A: Authenticator> ReadGateway<A> {
     }
 
 
+    pub(super) fn route_detached_system(&self,req:&Request<Vec<u8>>,view:super::system_read::SystemSnapshot<'_>)
+        ->Option<Response<Value>>{
+        let port=self.admin.as_deref()?;
+        Some(super::system_read::serve(&self.db,port,req,view))
+    }
+
     pub(super) fn route_detached_task_run(
         &self,req:&Request<Vec<u8>>,now:chrono::DateTime<chrono::Utc>,
         finish:impl FnOnce()->chrono::DateTime<chrono::Utc>,

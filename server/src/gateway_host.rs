@@ -44,6 +44,7 @@ pub struct OwnedRequestRoutes<'a,S>{
     pub retained_mail:bool,
     pub event_streams:bool,
     pub maintenance_run_now:bool,
+    pub system_status:bool,
 }
 pub enum OwnedReply{
     Response(Response<Vec<u8>>),
@@ -53,6 +54,7 @@ pub enum OwnedReply{
 pub struct DetachedHost<A>{
     gateway:ExistingGateway<A>,
     events:DetachedEventHub,
+    peers:crate::trusted_transport::TrustedPeerPolicy,
     maintenance:Option<Arc<DetachedMaintenance>>,
     workers:BTreeMap<String,Worker>,
     quiescing:bool,
@@ -79,16 +81,32 @@ impl<A:Authenticator> DetachedHost<A>{
         snapshot:DetachedSnapshot, public:&BTreeMap<String,String>, version:&str, auth:A, assets:Option<AdminWeb>,
     )->Result<Self,BootError>{
         let gateway=ExistingGateway::open_copy(snapshot,public,version,auth)?;
-        Ok(Self::from_gateway(gateway,assets))
+        let peers=crate::trusted_transport::TrustedPeerPolicy::parse(
+            public.get("GATEWAY_TRUSTED_PROXIES").map(String::as_str).unwrap_or_default())
+            .map_err(|_|BootError::PublicConfig)?;
+        let mut host=Self::from_gateway(gateway,assets);
+        host.peers=peers;
+        Ok(host)
     }
     /// Use the authenticated legacy fixture graph if the host needs it;
     /// installing it is deliberate and never opens an actual account.
     pub fn from_gateway(mut gateway:ExistingGateway<A>,assets:Option<AdminWeb>)->Self{
         if let Some(assets)=assets{gateway.mount_legacy_admin_assets(assets);}
         gateway.application().enable_stored_submission_history();
-        Self{gateway,events:DetachedEventHub::default(),maintenance:None,
+        Self{gateway,events:DetachedEventHub::default(),peers:Default::default(),maintenance:None,
             workers:BTreeMap::new(),quiescing:false}
     }
+
+    /// Explicitly bind the Rust candidate; only an already-owned, closed copy
+    /// is accepted by this host and the candidate listener remains loopback.
+    #[cfg(feature="socket-host")]
+    pub fn bind_rust_candidate(&self,rollout_enabled:bool)->Result<crate::server_transport::GatewayListener,crate::server_transport::ServeError>{
+        use crate::server_transport::{GatewayListener,RolloutPermit,ServeError};
+        if self.quiescing{return Err(ServeError::GateOff);}
+        let permit=RolloutPermit::closed_copy(rollout_enabled,self.gateway.configured_listener())?;
+        GatewayListener::bind(permit)
+    }
+
     pub fn mount_catalogue_retention(&mut self)->Result<(),BootError>{
         if self.quiescing||self.maintenance.is_some(){return Err(BootError::Application);}
         let tasks=self.gateway.own_detached_retention()?;
@@ -113,6 +131,14 @@ impl<A:Authenticator> DetachedHost<A>{
 
     /// The in-process worker obtains an owned baseline before reading a
     /// detached observation. Untrusted HTTP data cannot mint this revision.
+    /// Mount retained decoded Email/get values for one admitted detached
+    /// account, never a network fallback or a contact to a live provider.
+    pub fn allow_cached_body_values(&mut self,account:&str)->Result<(),HostError>{
+        if self.quiescing{return Err(HostError::Draining);}
+        let worker=self.workers.get(account).ok_or(HostError::Ownership)?;
+        self.gateway.install_detached_cached_values(account,&worker.lease).map_err(|_|HostError::Ownership)
+    }
+    
     pub fn folder_revision(&self,account:&str,mailbox:&str)->Result<FolderRevision,SyncError>{
         if self.quiescing{return Err(SyncError::Stale);}
         let worker=self.workers.get(account).ok_or(SyncError::Stale)?;
@@ -176,6 +202,14 @@ impl<A:Authenticator> DetachedHost<A>{
     /// Shared host entry for a typed request supplied by an existing detached
     /// transport. No socket, threads or network-client factory is used.
     /// Existing Go route names and the ordinary Rust read routes stay intact.
+    pub fn dispatch_from_transport<S:UploadIdentitySource>(
+        &self,mut req:Request<Vec<u8>>,peer:std::net::SocketAddr,routes:&OwnedRequestRoutes<'_,S>,
+        now:DateTime<Utc>,finish:impl FnOnce()->DateTime<Utc>,
+    )->OwnedReply{
+        self.peers.stamp(&mut req,peer);
+        self.dispatch(req,routes,now,finish)
+    }
+
     pub fn dispatch<S:UploadIdentitySource>(
         &self,req:Request<Vec<u8>>,routes:&OwnedRequestRoutes<'_,S>,now:DateTime<Utc>,
         finish:impl FnOnce()->DateTime<Utc>,
@@ -190,6 +224,7 @@ impl<A:Authenticator> DetachedHost<A>{
                 };
             }
             T::Task if routes.maintenance_run_now=>self.route_admin_task(&req,now,finish),
+            T::System if routes.system_status=>self.gateway.detached_system_status(&req,self.events.online_count()),
             T::MailCache(account) if routes.retained_mail=>{
                 if let Some(worker)=self.workers.get(&account){
                     self.gateway.route_detached_cached_mail(req,&worker.lease,now)
@@ -246,6 +281,40 @@ impl<A:Authenticator> DetachedHost<A>{
         drop(maintenance);
         Ok(gateway.close())
     }
+}
+
+
+#[cfg(feature="socket-host")]
+pub struct SocketKernel<'host,'ports,A,S>{
+    host:&'host mut DetachedHost<A>,
+    ports:&'ports OwnedRequestRoutes<'ports,S>,
+    next_retention:Option<std::time::Instant>,
+}
+#[cfg(feature="socket-host")]
+impl<'host,'ports,A:Authenticator,S:UploadIdentitySource> SocketKernel<'host,'ports,A,S>{
+    pub fn from_owned_host(
+        host:&'host mut DetachedHost<A>,ports:&'ports OwnedRequestRoutes<'ports,S>,retention:bool,
+    )->Self{
+        let next_retention=(retention&&host.maintenance.is_some())
+            .then(||std::time::Instant::now()+Duration::from_secs(6*3600));
+        Self{host,ports,next_retention}
+    }
+}
+#[cfg(feature="socket-host")]
+impl<A:Authenticator,S:UploadIdentitySource> crate::server_transport::Kernel for SocketKernel<'_,'_,A,S>{
+    fn handle(&mut self,request:Request<Vec<u8>>,socket_peer:std::net::SocketAddr)->OwnedReply{
+        let now:DateTime<Utc>=std::time::SystemTime::now().into();
+        self.host.dispatch_from_transport(request,socket_peer,self.ports,now,||std::time::SystemTime::now().into())
+    }
+    fn work_cycle(&mut self){
+        let tick=std::time::Instant::now();
+        if self.next_retention.is_some_and(|deadline|tick>=deadline){
+            let time=std::time::SystemTime::now().into();
+            let _=self.host.tick(time,||std::time::SystemTime::now().into());
+            self.next_retention=tick.checked_add(Duration::from_secs(6*3600));
+        }
+    }
+    fn drain_owned(&mut self)->bool{self.host.drain().unwrap_or(false)}
 }
 
 fn not_found()->Response<Vec<u8>>{
