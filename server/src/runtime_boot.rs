@@ -59,9 +59,12 @@ impl PreparedRuntime{
         let mut host=DetachedHost::from_gateway(graph,assets);
         host.configure_public_peers(public)?;
         let secure=public.get("GATEWAY_BASE_URL").and_then(|b|crate::startup::origin(b.trim()).ok()).is_some_and(|b|b.starts_with("https://"));
-        let accounts=crate::protocol::admin_accounts::AdminAccounts::from_owner(lease.open_main()?,secure);
+        let ring=std::sync::Arc::new(ring);
+        let base=public.get("GATEWAY_BASE_URL").map(String::as_str).ok_or(BootError::PublicConfig)?;
+        let accounts=crate::protocol::admin_accounts::AdminAccounts::from_owner(lease.open_main()?,secure)
+            .with_oauth_settings(ring.clone(),base).map_err(|_|BootError::PublicConfig)?;
         host.bind_runtime_admin_accounts(accounts.clone()).map_err(|_|BootError::Application)?;
-        Ok(Self{host,ring:std::sync::Arc::new(ring),lease,accounts})
+        Ok(Self{host,ring,lease,accounts})
     }
     pub fn issue_setup(&self,now:DateTime<Utc>)->Result<Option<zeroize::Zeroizing<String>>,RuntimeError>{
         self.accounts.issue_setup(now).map_err(|_|BootError::Application.into())

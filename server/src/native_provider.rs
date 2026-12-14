@@ -36,6 +36,7 @@ pub struct NativeAccount{
     worker_stop:Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     oauth:Option<oauth_access::Access>,
     gmail:bool,
+    gateway_files_sent:bool,
 }
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum Fence{Keywords,General}
@@ -44,6 +45,8 @@ impl NativeAccount{
         catalogue:Connection,ring:std::sync::Arc<LegacyKeyring>,user:&str,account:&str,lease:&RunnerLease,explicit:bool,
     )->Result<Self,ProviderError>{
         let permit=ProviderPermit::own(&catalogue,explicit,user,account)?;
+        let gateway_files_sent:bool=catalogue.query_row("SELECT coalesce(sent_copy,'')='gateway' FROM upstreams WHERE public_id=?",
+            [account],|r|r.get(0)).map_err(|_|ProviderError::Account)?;
         let (profile,oauth,gmail)=match provider_policy::owned_kind(&catalogue,&permit)?.as_str(){
             "imap"=>(provider_policy::imap_profile(&catalogue,&ring,&permit)?,None,false),
             "microsoft"=>{
@@ -56,7 +59,7 @@ impl NativeAccount{
             }
             _=>return Err(ProviderError::Unsupported),
         };
-        Ok(Self{profile,lease:lease.clone(),imap:None,write_uncertain:None,worker_stop:None,oauth,gmail})
+        Ok(Self{profile,lease:lease.clone(),imap:None,write_uncertain:None,worker_stop:None,oauth,gmail,gateway_files_sent})
     }
     pub fn ready(&self)->bool{
         self.lease.live()&&!self.worker_stop.as_ref().is_some_and(|s|s.load(std::sync::atomic::Ordering::Acquire))
@@ -108,6 +111,23 @@ impl NativeAccount{
 
     pub(crate) fn list_folders(&mut self)->Result<Vec<imap_wire::RemoteFolder>,ProviderError>{
         self.read_session()?.list_folders()
+    }
+    pub(super) fn subscribed_folders(&mut self)->Result<BTreeSet<String>,ProviderError>{
+        self.read_session()?.subscribed_folders()
+    }
+    pub(super) fn stable_folder_keys(
+        &mut self,mailbox:&str,epoch:u32,uids:&BTreeSet<u32>,
+    )->Result<std::collections::BTreeMap<u32,String>,ProviderError>{
+        if uids.len()>500{return Err(ProviderError::Unsupported);}
+        let session=self.read_session()?;
+        let selected=session.examine(mailbox)?;
+        if selected.uid_validity!=epoch||selected.exists as usize!=uids.len(){return Err(ProviderError::Unsupported);}
+        let mut keys=std::collections::BTreeMap::new();
+        for uid in uids{
+            let key=session.stable_uid_key(*uid)?;
+            keys.insert(*uid,key);
+        }
+        Ok(keys)
     }
     pub(crate) fn uid_inventory(&mut self,folder:&str)->Result<(SelectPoint,BTreeSet<u32>),ProviderError>{
         let session=self.read_session()?;
@@ -214,6 +234,7 @@ impl NativeAccount{
         self.remember(result)
     }
 
+    pub(super) fn gateway_files_sent(&self)->bool{self.gateway_files_sent}
     pub(super) fn is_gmail(&self)->bool{self.gmail}
     pub(super) fn send_gmail(&mut self,raw:&[u8],thread:Option<&str>)->Result<(),ProviderError>{
         if !self.gmail||self.writes_blocked(){return Err(ProviderError::Uncertain);}

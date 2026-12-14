@@ -68,7 +68,7 @@ pub mod session_auth;
 mod thread;
 mod submission_reads;
 pub mod submission_set;
-mod submission_plans;
+pub(crate) mod submission_plans;
 mod submission_mount;
 pub use submission_mount::DetachedSubmissionMount;
 

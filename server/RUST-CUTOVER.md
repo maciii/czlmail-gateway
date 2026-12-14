@@ -33,3 +33,21 @@ and its existing Web, Dockerfiles and CI are unchanged.
   until independently verified and separately approved. Close all ports and
   both DB types before returning ownership to Go.
 
+
+## Source-only continuation: ordinary IMAP, named OAuth accounts, and handoff gates
+
+The old Go program remains the default. The Rust candidate still requires a closed-copy permit, a loopback bind, explicit named provider selections, and an old Go build stopped before custody. Do not run the candidate against a production catalogue or grant it a live credential for this review. The immutable exported Web files and the legacy database schemas are unchanged.
+
+Current candidate source provides ordinary IMAP first/steady sync, old JMAP write/read scopes, durable per-account provider attempts, same-message UIDVALIDITY resets, added external physical folders with a confirmed directory superset, normal physical Mailbox/set, and bounded MIME/body readback. Remote deletion/rename that cannot be matched, mixed reset with addition/deletion, non-unique identity, duplicate/virtual memberships, and configured legacy proxies still block the corresponding native provider scope rather than discard old data. Workflows are not started by these changes.
+
+Existing Microsoft/Google grants use the existing AAD and encrypted storage. Microsoft uses its original Exchange/Outlook IMAP and SMTP XOAUTH2. Existing Go-indexed Gmail messages can be read and separately enabled API sends use the original JSON/media routes; Gmail first/full label sync and draft/Sent identity takeover are not implemented. Normal configured gateway-owned Sent follows acknowledged moves/keywords; automatic/server-copied Sent adoption remains open. The Rust admin source can now list/configure/remove the app settings and create/revoke scoped device credentials; it does not perform a new OAuth consent, renewal of authorization by user redirect, admin-tenant consent, or a provider-backed test send.
+
+Arrange isolated review and rollback in order:
+
+1. Resolve and independently review Cargo.lock for candidate-cli/provider-source before running anything; earlier additive dependencies were intentionally not resolved here. Do not merge an intermediate phase lacking the later source repair.
+2. Compare account login and per-credential SSE revocation using isolated Go-shaped data; preserve identity IDs and ensure one creation response is the only plaintext app-password disclosure.
+3. Use local synthetic IMAP/SMTP fixtures and mock grants with isolated keys. Try folder hierarchy and LSUB edge cases, literal/section caps, duplicate identities, rollover, stale leases, and ambiguous delivery. Use Go to re-open each Rust-written copy and compare state/type sequences, drafts, paths, and deposited records.
+4. Reconcile every durable intent before attempting rollback or activating a different writer. Keep the old Go and Rust processes mutually exclusive. An old Go process does not understand the Rust-only intent journal and cannot be used to blindly retry.
+5. Treat native provider source, even with these routes, as incomplete. Require independent review, exact compatibility results, OEM-specific/runtime support and cutover approval before changing the existing start path.
+
+No compilation, Cargo resolution, tests, network/sockets, client sign-in, actual data, provider credentials, or GitHub Actions validation occurred during these source-only stages.

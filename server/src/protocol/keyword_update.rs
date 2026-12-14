@@ -113,7 +113,7 @@ enum PatchError {
     Invalid(KeywordObjectError),
     Unsupported,
 }
-pub(super) fn valid_keyword(k: &str) -> bool {
+pub(crate) fn valid_keyword(k: &str) -> bool {
     !k.is_empty()
         && k.len() <= 255
         && k.bytes()

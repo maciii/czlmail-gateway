@@ -60,6 +60,7 @@ fn decode(raw: &str) -> Option<String> {
 }
 
 struct Viewer {
+    credential:Option<String>,
     user: String,
     accounts: BTreeSet<String>,
     options: EventOptions,
@@ -87,12 +88,17 @@ impl DetachedEventHub {
     pub(super) fn subscribe(
         &self, user: String, accounts: BTreeSet<String>, options: EventOptions,
     ) -> Result<Subscription, EventsUnavailable> {
+        self.subscribe_credential(user,None,accounts,options)
+    }
+    pub(super) fn subscribe_credential(
+        &self,user:String,credential:Option<String>,accounts:BTreeSet<String>,options:EventOptions,
+    )->Result<Subscription,EventsUnavailable>{
         let mut running = self.running.lock().map_err(|_| EventsUnavailable)?;
         if running.closed {return Err(EventsUnavailable);}
         running.viewers.retain(|w| w.upgrade().is_some_and(|a| a.lock().is_ok_and(|v| !v.finished)));
         if running.viewers.len() >= MAX_STREAMS || accounts.len() > MAX_PENDING_ACCOUNTS { return Err(EventsUnavailable); }
         let viewer = Arc::new(Mutex::new(Viewer {
-            user, accounts, options, pending: BTreeMap::new(), latest: BTreeMap::new(), finished: false,
+            user, credential, accounts, options, pending: BTreeMap::new(), latest: BTreeMap::new(), finished: false,
         }));
         running.viewers.push(Arc::downgrade(&viewer));
         Ok(Subscription { viewer })
@@ -105,6 +111,20 @@ impl DetachedEventHub {
             if g.closed{return 0;}
             g.viewers.iter().filter(|weak|weak.upgrade().is_some_and(|v|v.lock().is_ok_and(|v|!v.finished))).count()
         })
+    }
+
+    pub(crate) fn end_credential(&self,user:&str,credential:&str)->Result<(),EventsUnavailable>{
+        let running=self.running.lock().map_err(|_|EventsUnavailable)?;
+        for weak in &running.viewers{
+            if let Some(viewer)=weak.upgrade(){
+                let mut v=viewer.lock().map_err(|_|EventsUnavailable)?;
+                if v.user==user&&v.credential.as_deref()==Some(credential){
+                    v.finished=true;
+                    v.pending.clear();
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn end_user(&self, user: &str) -> Result<(), EventsUnavailable> {

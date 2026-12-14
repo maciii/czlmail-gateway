@@ -294,6 +294,61 @@ impl AccountAppender for NativePorts{
 fn gmail_thread(value:&str)->Option<String>{
     value.strip_prefix("gm:").and_then(|v|v.parse::<u64>().ok()).filter(|n|*n!=0).map(|n|format!("{n:x}"))
 }
+
+fn delivery_write_error(e:crate::protocol::batch_email::WriteError)->DeliveryFailure{
+    use crate::protocol::batch_email::WriteError::*;
+    match e{Missing=>DeliveryFailure::MissingDraft,Refused=>DeliveryFailure::Refused,
+        Offline{..}=>DeliveryFailure::Unavailable,Uncertain=>DeliveryFailure::Uncertain,Storage=>DeliveryFailure::Internal}
+}
+struct SentPatch{move_to:Option<String>,delta:crate::protocol::batch_email::Delta}
+fn sent_patch(owner:&Owner,id:&str,patch:&serde_json::Map<String,serde_json::Value>)->Result<SentPatch,DeliveryFailure>{
+    use serde_json::Value;
+    use crate::protocol::batch_email::Delta;
+    let source=super::native_mutate_index::locate(&owner.index,id).map_err(|_|DeliveryFailure::Internal)?
+        .ok_or(DeliveryFailure::MissingDraft)?;
+    let raw:String=owner.index.query_row("SELECT keywords FROM emails WHERE id=? AND orphaned_from=''",[id],|r|r.get(0))
+        .map_err(|_|DeliveryFailure::MissingDraft)?;
+    let old:BTreeMap<String,bool>=serde_json::from_str(&raw).map_err(|_|DeliveryFailure::Internal)?;
+    let original:BTreeSet<String>=old.into_iter().filter_map(|(s,on)|on.then_some(s)).collect();
+    let mut after=original.clone();
+    let mut boxes=BTreeSet::from([source.mailbox.clone()]);
+    for (field,value) in patch{
+        if matches!(field.as_str(),"mailboxIds"|"keywords"){
+            let chosen=value.as_object().filter(|m|m.len()<=500).ok_or(DeliveryFailure::Refused)?;
+            let mut set=BTreeSet::new();
+            for (k,on) in chosen{
+                let on=on.as_bool().ok_or(DeliveryFailure::Refused)?;
+                if !on{continue;}
+                if field=="keywords"{set.insert(k.to_ascii_lowercase());}
+                else{set.insert(k.to_owned());}
+            }
+            if field=="keywords"{after=set;}else{boxes=set;}
+        }else{
+            let (fields,key)=field.split_once('/').ok_or(DeliveryFailure::Refused)?;
+            let yes=match value{Value::Bool(b)=>*b,Value::Null=>false,_=>return Err(DeliveryFailure::Refused)};
+            let (target,key)=match fields{
+                "mailboxIds"=>(&mut boxes,key.to_owned()),
+                "keywords"=>(&mut after,key.to_ascii_lowercase()),
+                _=>return Err(DeliveryFailure::Refused),
+            };
+            if yes{target.insert(key);}else{target.remove(&key);}
+        }
+    }
+    if boxes.len()>1||after.iter().any(|s|!crate::protocol::keyword_update::valid_keyword(s)){
+        return Err(DeliveryFailure::Refused);
+    }
+    let move_to=boxes.into_iter().next().filter(|target|target!=&source.mailbox);
+    if let Some(target)=&move_to{
+        let folder=super::native_mailboxes::get(&owner.index,target).map_err(delivery_error)?;
+        // Do not create a duplicate when the server is responsible for Sent.
+        // The old Microsoft's/server/auto copy adoption remains separate.
+        if folder.role=="sent"&&!owner.provider.gateway_files_sent(){return Err(DeliveryFailure::Unavailable);}
+    }
+    Ok(SentPatch{
+        move_to,delta:Delta{add:after.difference(&original).cloned().collect(),
+            remove:original.difference(&after).cloned().collect()},
+    })
+}
 impl AccountDelivery for NativePorts{
     fn load_draft(&mut self,id:&str)->Result<Draft,DeliveryFailure>{
         let mut owner=self.owner().map_err(delivery_error)?;
@@ -335,6 +390,33 @@ impl AccountDelivery for NativePorts{
 
         // The outer SubmissionWriter has not recorded the old submission yet.
         Ok(Acceptance{sent_email:None,sent_thread:None,delivered_message_id:Some(draft.message_id.clone())})
+    }
+    fn supports_post_send(&self)->bool{self.owner().is_ok_and(|owner|!owner.provider.is_gmail())}
+    fn mail_state(&mut self)->Result<String,DeliveryFailure>{
+        let owner=self.owner().map_err(delivery_error)?;
+        owner.index.query_row("SELECT generation||'-'||email_seq FROM index_meta WHERE id=1 AND ready=1",
+            [],|r|r.get(0)).map_err(|_|DeliveryFailure::Unavailable)
+    }
+    fn finish_sent(&mut self,id:&str,action:&crate::protocol::submission_plans::SentAction)
+        ->Result<(),DeliveryFailure>{
+        use crate::protocol::{batch_index::AccountMutator,submission_plans::SentAction};
+        let ids=[id.to_owned()];
+        {
+            let owner=self.owner().map_err(delivery_error)?;
+            owner.unblocked().map_err(delivery_error)?;
+            if owner.provider.is_gmail(){return Err(DeliveryFailure::Unavailable);}
+        }
+        match action{
+            SentAction::Destroy=>self.destroy_acknowledged(&ids).map_err(delivery_write_error),
+            SentAction::Patch(args)=>{
+                let planned={let owner=self.owner().map_err(delivery_error)?;sent_patch(&owner,id,args)?};
+                if let Some(target)=planned.move_to.as_ref(){
+                    self.move_acknowledged(&ids,target).map_err(delivery_write_error)?;
+                }
+                if planned.delta.add.is_empty()&&planned.delta.remove.is_empty(){return Ok(());}
+                self.keywords_acknowledged(&ids,&planned.delta).map_err(delivery_write_error)
+            }
+        }
     }
     fn delivery_indexed(&mut self)->bool{
         let Ok(mut owner)=self.0.lock() else{return false;};

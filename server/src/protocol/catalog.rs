@@ -431,10 +431,10 @@ impl<A: Authenticator> ReadGateway<A> {
     }
 
     pub(super) fn event_scope(&self, req: &Request<Vec<u8>>)
-        -> Result<(String, std::collections::BTreeSet<String>),Response<Value>> {
-        let (user, _) = self.verified_user(req)?;
+        -> Result<(String,Option<String>,std::collections::BTreeSet<String>),Response<Value>> {
+        let (user, credential) = self.verified_user(req)?;
         let (view, _) = self.load(&user).map_err(|_| internal())?;
-        Ok((user, view.accounts.into_keys().collect()))
+        Ok((user, credential, view.accounts.into_keys().collect()))
     }
 
     pub(super) fn event_owner(&self, account: &str, lease: &RunnerLease)

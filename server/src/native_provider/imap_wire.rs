@@ -385,11 +385,17 @@ impl ImapSession{
     }
 
     pub(crate) fn list_folders(&mut self)->Result<Vec<RemoteFolder>,Error>{
+        self.list_response("LIST \"\" \"*\"","* LIST (")
+    }
+    pub(crate) fn subscribed_folders(&mut self)->Result<BTreeSet<String>,Error>{
+        Ok(self.list_response("LSUB \"\" \"*\"","* LSUB (")?.into_iter().map(|f|f.name).collect())
+    }
+    fn list_response(&mut self,command:&str,marker:&str)->Result<Vec<RemoteFolder>,Error>{
         let mut output=Vec::new();
-        for line in self.wire.lines("LIST \"\" \"*\"")?{
+        for line in self.wire.lines(command)?{
             let text=std::str::from_utf8(&line).map_err(|_|Error::Protocol)?;
-            if !text.get(..8).is_some_and(|s|s.eq_ignore_ascii_case("* LIST (")){continue;}
-            let (attrs,tail)=text[8..].split_once(')').ok_or(Error::Protocol)?;
+            if !text.get(..marker.len()).is_some_and(|s|s.eq_ignore_ascii_case(marker)){continue;}
+            let (attrs,tail)=text[marker.len()..].split_once(')').ok_or(Error::Protocol)?;
             let attributes=attrs.split_ascii_whitespace().map(str::to_owned).collect::<Vec<_>>();
             if attributes.len()>64{return Err(Error::Protocol);}
             let (delim,tail)=list_token(tail)?;
@@ -448,6 +454,20 @@ impl ImapSession{
     }
 
 
+    pub(crate) fn stable_uid_key(&mut self,uid:u32)->Result<String,Error>{
+        use super::mime_shape::{fields,Value};
+        if uid==0||self.selected.is_none(){return Err(Error::Protocol);}
+        let (attribute,prefix)=if self.caps.contains("OBJECTID"){("EMAILID","oid:")}
+            else if self.caps.contains("X-GUID"){("X-GUID","guid:")}else{return Err(Error::Unsupported);};
+        let mut key=None;
+        for row in self.wire.lines(&format!("UID FETCH {uid} (UID {attribute})"))?{
+            let Some(value)=fields(&row) else{continue;};
+            if value.get("UID").and_then(Value::num::<u32>)!=Some(uid){continue;}
+            let id=stable_value(value.get(attribute),prefix);
+            if id.is_empty()||key.replace(id).is_some(){return Err(Error::Unsupported);}
+        }
+        key.ok_or(Error::Unsupported)
+    }
     pub fn examine(&mut self,name:&str)->Result<SelectPoint,Error>{self.select(name,true)}
     pub fn select(&mut self,name:&str,read_only:bool)->Result<SelectPoint,Error>{
         self.selected=None;

@@ -154,9 +154,9 @@ impl<A: Authenticator> Application<A> {
             return Err(to_wire(problem(StatusCode::NOT_FOUND,"about:blank",40400,
                 "not_found","Not found.")));
         }
-        let (user, accounts) = self.gateway.event_scope(req).map_err(to_wire)?;
+        let (user, credential, accounts) = self.gateway.event_scope(req).map_err(to_wire)?;
         let options = super::events::options(req.uri().query()).map_err(to_wire)?;
-        hub.subscribe(user, accounts, options)
+        hub.subscribe_credential(user, credential, accounts, options)
             .map_err(|_| to_wire(super::catalog::internal()))
     }
 

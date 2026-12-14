@@ -67,6 +67,93 @@ fn exact_roster(provider:&mut NativeAccount,local:&[LocalFolder])->Result<(),Err
     }
     Ok(())
 }
+
+fn ensure_roster(
+    db:&mut Connection,provider:&mut NativeAccount,local:&[LocalFolder],when:DateTime<Utc>,
+)->Result<Option<States>,Error>{
+    let remote=provider.list_folders()?;
+    if remote.len()>MAX_FOLDERS||remote.len()<local.len(){return Err(Error::Unsupported);}
+    let names=remote.iter().map(|f|(f.name.clone(),f.no_select)).collect::<BTreeMap<_,_>>();
+    if names.len()!=remote.len()||local.iter().any(|f|names.get(&f.name)!=Some(&f.no_select)){
+        // A disappearing or renamed folder may contain messages that arrived
+        // elsewhere; do not guess that it was deleted by a remote principal.
+        return Err(Error::Unsupported);
+    }
+    if names.len()==local.len(){return Ok(None);}
+    let saved=index_rev(db)?;
+    let additions=remote.iter().filter(|r|!local.iter().any(|f|f.name==r.name)).collect::<Vec<_>>();
+    if additions.len()>32{return Err(Error::Unsupported);}
+    let known=provider.subscribed_folders()?;
+    let mut added=Vec::new();
+    for folder in additions{
+        let point=if folder.no_select{None}else{
+            let (point,uids)=provider.uid_inventory(&folder.name)?;
+            if point.uid_validity==0||point.uid_next==0||point.exists as usize!=uids.len(){
+                return Err(Error::Unsupported);
+            }
+            Some(point)
+        };
+        added.push((folder,point));
+    }
+    let rechecked=provider.list_folders()?.into_iter().map(|f|(f.name,f.no_select)).collect::<BTreeMap<_,_>>();
+    if rechecked!=names||!provider.ready(){return Err(Error::Unsupported);}
+    let tx=db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(database)?;
+    if index_rev(&tx)?!=saved||folders(&tx)?.as_slice()!=local{return Err(Error::Unsupported);}
+    let mut ids=local.iter().map(|f|(f.name.clone(),f.id.clone())).collect::<BTreeMap<_,_>>();
+    let mut changes=Vec::new();
+    let time=when.format("%Y-%m-%d %H:%M:%S%.f+00:00").to_string();
+    for (folder,point) in &added{
+        let id=native_append::id('m',10,16).map_err(database)?;
+        ids.insert(folder.name.clone(),id.clone());
+        let delim=folder.delimiter.map(String::from).unwrap_or_default();
+        let role=super::initial_index::role(folder);
+        let order=super::initial_index::sort(role);
+        let attrs=serde_json::to_string(&folder.attributes).map_err(database)?;
+        let epoch=point.as_ref().map_or(0,|p|p.uid_validity);
+        tx.execute("INSERT INTO mailboxes(id,name,delimiter,parent_id,role,attrs,no_select,subscribed,sort_order,
+            upstream_id,hidden,virtual,label,uid_validity,uid_next,highest_mod_seq,messages,unseen,changed_at)
+            VALUES(?,?,?,'',?,?,?,?,?,'',0,0,'',?,0,0,0,0,?)",
+            params![id,folder.name,delim,role,attrs,folder.no_select,known.contains(&folder.name),order,epoch,time])
+            .map_err(database)?;
+        changes.push(("Mailbox",id,"created"));
+    }
+    for (folder,_) in &added{
+        let parent=folder.delimiter.and_then(|d|folder.name.rsplit_once(d)).and_then(|(p,_)|ids.get(p))
+            .map(String::as_str).unwrap_or_default();
+        if tx.execute("UPDATE mailboxes SET parent_id=? WHERE id=?",params![parent,ids[&folder.name]]).map_err(database)?!=1{
+            return Err(Error::Protocol);
+        }
+    }
+    let (generation,seq)=index_rev(&tx)?;
+    let state=state_frame(&tx,generation,seq,changes,&time).map_err(database)?;
+    if !provider.ready(){return Err(Error::Account);}
+    tx.commit().map_err(database)?;
+    Ok(Some(state))
+}
+/// Same messages, new UIDs only: use two matching complete remote observations,
+/// not message positions or titles. The existing Go-shaped atomic rebinding
+/// performs a second local guard and emits no JMAP identity changes.
+fn recover_pure_epoch_reset(
+    db:&mut Connection,provider:&mut NativeAccount,folder:&LocalFolder,before:Current,when:DateTime<Utc>,
+)->Result<(),Error>{
+    use crate::mailindex::folder_sync::{self,SyncPoint,ResetUid};
+    if before.uids.len()>500||before.uids.len()!=before.point.exists as usize{return Err(Error::Unsupported);}
+    let saved=folder_sync::snapshot(db,&folder.id).map_err(database)?;
+    if saved.point().uid_validity!=folder.epoch||saved.point().messages!=before.point.exists{
+        return Err(Error::Unsupported);
+    }
+    let keys=provider.stable_folder_keys(&folder.name,before.point.uid_validity,&before.uids)?;
+    let (point,uids,flags)=provider.initial_observation(&folder.name)?;
+    if point!=before.point||uids!=before.uids||flags!=before.flags{return Err(Error::Unsupported);}
+    let verify=provider.stable_folder_keys(&folder.name,point.uid_validity,&uids)?;
+    let (at,final_uids,final_flags)=provider.initial_observation(&folder.name)?;
+    if keys!=verify||at!=point||final_uids!=uids||final_flags!=flags||!provider.ready(){return Err(Error::Unsupported);}
+    let rows=verify.into_iter().map(|(uid,upstream_key)|ResetUid{
+        uid,upstream_key,modseq:flags.get(&uid).map_or(0,|m|m.modseq),
+    }).collect();
+    let next=SyncPoint{uid_validity:at.uid_validity,next_uid:at.uid_next,highest_modseq:at.highest_modseq,messages:at.exists};
+    saved.reset_same_messages(db,next,rows,when).map_err(database)
+}
 fn observe(provider:&mut NativeAccount,local:&LocalFolder)->Result<Current,Error>{
     let (point,uids,flags)=provider.initial_observation(&local.name)?;
     if point.uid_validity!=local.epoch||point.uid_next<local.next||usize::try_from(point.exists).ok()!=Some(uids.len())
@@ -88,7 +175,11 @@ pub(super) fn apply(db:&mut Connection,provider:&mut NativeAccount,when:DateTime
     if provider.writes_blocked(){return Err(Error::Uncertain);}
     let revision=index_rev(db)?;
     let local=folders(db)?;
-    exact_roster(provider,&local)?;
+    if let Some(states)=ensure_roster(db,provider,&local,when)?{
+        // On the next owned poll, normal incremental indexing fills the new
+        // folder. Its physical identity already uses the observed epoch.
+        return Ok(ReconcileReport{created:0,removed:0,moved:0,states});
+    }
     let mut frames=Vec::new();
     let mut new=Vec::new();
     let mut missing=Vec::new();
@@ -97,7 +188,16 @@ pub(super) fn apply(db:&mut Connection,provider:&mut NativeAccount,when:DateTime
     for f in local.iter().filter(|f|!f.no_select){
         let len=frames.len();
         let known=known(db,&f.id)?;
-        let current=observe(provider,f)?;
+        let (point,uids,flags)=provider.initial_observation(&f.name)?;
+        let current=Current{point,uids,flags};
+        if current.point.uid_validity!=f.epoch{
+            recover_pure_epoch_reset(db,provider,f,current,when)?;
+            return Ok(ReconcileReport{created:0,removed:0,moved:0,states:States::new()});
+        }
+        if current.point.uid_next<f.next||current.point.exists as usize!=current.uids.len()||
+            (current.point.highest_modseq!=0&&current.point.highest_modseq<f.modseq){
+            return Err(Error::Unsupported);
+        }
         count=count.saturating_add(current.uids.len()).saturating_add(known.len());
         if count>MAX_ACCOUNT_UIDS{return Err(Error::Unsupported);}
         for uid in known.keys().filter(|uid|!current.uids.contains(uid)){

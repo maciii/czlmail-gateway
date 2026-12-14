@@ -14,13 +14,16 @@ fn not_ready(db:&Connection)->Result<(),ProviderError>{
     Ok(())
 }
 fn at(d:&DateTime<Utc>)->String{d.format("%Y-%m-%d %H:%M:%S%.f+00:00").to_string()}
-fn role(f:&RemoteFolder)->&'static str{
+pub(super) fn role(f:&RemoteFolder)->&'static str{
     if f.name.eq_ignore_ascii_case("INBOX"){return "inbox";}
     for (attribute,role) in [("\\sent","sent"),("\\drafts","drafts"),("\\trash","trash"),
         ("\\junk","junk"),("\\archive","archive"),("\\all","all"),("\\flagged","flagged"),("\\important","important")]{
         if f.attributes.iter().any(|a|a.eq_ignore_ascii_case(attribute)){return role;}
     }
     ""
+}
+pub(super) fn sort(role:&str)->u8{
+    match role{"inbox"=>1,"drafts"=>2,"sent"=>3,"archive"=>4,"junk"=>5,"trash"=>6,_=>10}
 }
 pub(crate) struct InitialFolder{
     pub public:String,pub name:String,pub no_select:bool,
@@ -40,7 +43,7 @@ pub(crate) fn roster(db:&mut Connection,folders:&[RemoteFolder])->Result<Vec<Ini
         // Never discard an existing mailbox on a truncated or changed list.
         return Err(ProviderError::Unsupported);
     }
-    for (order,f) in folders.iter().enumerate(){
+    for f in folders{
         if ids.contains_key(&f.name){return Err(ProviderError::Protocol);}
         let public=match existing.iter().find(|(_,name)|*name==&f.name){
             Some((id,_))=>id.clone(),None=>id('m',10,16).map_err(|_|ProviderError::Protocol)?,
@@ -52,7 +55,7 @@ pub(crate) fn roster(db:&mut Connection,folders:&[RemoteFolder])->Result<Vec<Ini
             VALUES(?,?,?,'',?,?,?,1,?,'',0,0,'',0,0,0,0,0)
             ON CONFLICT(id) DO UPDATE SET name=excluded.name,delimiter=excluded.delimiter,role=excluded.role,
             attrs=excluded.attrs,no_select=excluded.no_select,sort_order=excluded.sort_order",
-            params![public,f.name,delim,role(f),encoded,f.no_select,i64::try_from(order).unwrap_or_default()]).map_err(storage)?;
+            params![public,f.name,delim,role(f),encoded,f.no_select,sort(role(f))]).map_err(storage)?;
         ids.insert(f.name.clone(),public.clone());
         output.push(InitialFolder{public,name:f.name.clone(),no_select:f.no_select});
     }

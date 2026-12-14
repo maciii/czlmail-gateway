@@ -275,6 +275,19 @@ impl<A:Authenticator> DetachedHost<A>{
             let parts=accts.route(action,&req,now.clone());
             return OwnedReply::Response(crate::protocol::owned_response(parts));
         }
+        #[cfg(feature="legacy-keyring")]
+        if let Some(accts)=&self.admin_accounts
+            && let Some(action)=crate::protocol::admin_accounts::device_operation(&req){
+            let (reply,revoked)=accts.route_device(&req,action,now);
+            if let Some((user,credential))=revoked{let _=self.events.end_credential(&user,&credential);}
+            return OwnedReply::Response(crate::protocol::owned_response(reply));
+        }
+        #[cfg(feature="legacy-keyring")]
+        if let Some(accts)=&self.admin_accounts
+            && let Some(operation)=crate::protocol::admin_accounts::oauth_app_operation(&req){
+            let response=accts.route_oauth_app(&req,operation,now);
+            return OwnedReply::Response(crate::protocol::owned_response(response));
+        }
         use crate::protocol::application::{DetachedRequestTarget as T,classify_detached_request};
         let result=match classify_detached_request(&req){
             T::Events if routes.event_streams=>{

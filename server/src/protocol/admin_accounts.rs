@@ -43,6 +43,7 @@ pub struct AdminAccounts{
     secure:bool,
     hashes:HashBudget,
     login:Arc<BasicLimiter<ProcessClock>>,
+    oauth_settings:Option<Arc<OAuthSettings>>,
 }
 struct Setup{key:[u8;32],until:DateTime<Utc>}
 struct Bucket{credit:f64,at:Instant}
@@ -177,7 +178,7 @@ fn principal(db:&Connection,r:&Request<Vec<u8>>,at:&DateTime<Utc>)->Result<Optio
 impl AdminAccounts{
     pub(crate) fn from_owner(db:Connection,secure:bool)->Self{
         Self{shared:Arc::new(Mutex::new(State{db,setup:None,counters:BTreeMap::new()})),
-            secure,hashes:HashBudget::default(),login:Arc::new(BasicLimiter::new(ProcessClock::default()))}
+            secure,hashes:HashBudget::default(),login:Arc::new(BasicLimiter::new(ProcessClock::default())),oauth_settings:None}
     }
     /// Returns a one-time owner token only while there are no users; the
     /// launcher, never a browser request, decides how to hand it to the owner.
@@ -388,5 +389,232 @@ mod source_cases{
         assert_eq!(r.status(),StatusCode::OK);
         let count:i64=accounts.shared.lock().unwrap().db.query_row("SELECT count(*) FROM admin_sessions",[],|r|r.get(0)).unwrap();
         assert_eq!(count,1);
+    }
+}
+/// Device credentials use the same CSRF-protected legacy admin session and
+/// app-password Argon2 format. The full token appears only in the creation
+/// response. The account is never selected from a request field.
+pub(crate) enum DeviceOperation<'a>{Create,Revoke(&'a str)}
+pub(crate) fn device_operation(req:&Request<Vec<u8>>)->Option<DeviceOperation<'_>>{
+    let path=req.uri().path();
+    if req.method()==Method::POST&&path=="/api/admin/app-passwords"{return Some(DeviceOperation::Create);}
+    if req.method()!=Method::DELETE{return None;}
+    let id=path.strip_prefix("/api/admin/app-passwords/")?;
+    if id.is_empty()||id.len()>128||!id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'){return None;}
+    Some(DeviceOperation::Revoke(id))
+}
+fn app_base32(bytes:&[u8])->String{
+    const ALPHABET:&[u8]=b"abcdefghijklmnopqrstuvwxyz234567";
+    let(mut acc,mut bits)=(0u16,0usize);
+    let mut output=String::with_capacity((bytes.len()*8).div_ceil(5));
+    for b in bytes{
+        acc=acc<<8|u16::from(*b);
+        bits+=8;
+        while bits>=5{
+            bits-=5;output.push(ALPHABET[((acc>>bits)&31) as usize] as char);
+        }
+        acc&=(1<<bits)-1;
+    }
+    if bits!=0{output.push(ALPHABET[((acc<<(5-bits))&31) as usize] as char);}
+    output
+}
+fn devices_audit(db:&Connection,actor:&User,method:&str,path:&str,peer:IpAddr,at:&DateTime<Utc>)
+    ->Result<(),AccountsUnavailable>{
+    let id=uuid(at)?;
+    db.execute("INSERT INTO audit_logs(public_id,actor_id,actor_email,method,path,params,status,code,msg,ip,trace_id,created_at)
+        VALUES(?,?,?,?,?,'{}',200,200,'success',?,'',?)",
+        params![id,actor.public,actor.email,method,path,peer.to_string(),shape(at)]).map_err(|_|AccountsUnavailable)?;
+    Ok(())
+}
+impl AdminAccounts{
+    pub(crate) fn route_device(&self,req:&Request<Vec<u8>>,op:DeviceOperation<'_>,at:DateTime<Utc>)
+        ->(Response<Value>,Option<(String,String)>){
+        self.device_inner(req,op,at).unwrap_or_else(|_|(failed(),None))
+    }
+    fn device_inner(&self,req:&Request<Vec<u8>>,op:DeviceOperation<'_>,at:DateTime<Utc>)
+        ->Result<(Response<Value>,Option<(String,String)>),AccountsUnavailable>{
+        if req.body().len()>MAX_REQUEST{return Ok((err(StatusCode::PAYLOAD_TOO_LARGE,41300,"request_too_large"),None));}
+        let Some(peer)=req.extensions().get::<TrustedPeer>().map(|t|t.ip())else{return Ok((rejected(),None));};
+        let mut state=self.shared.lock().map_err(|_|AccountsUnavailable)?;
+        let Some((_,actor))=principal(&state.db,req,&at)?else{return Ok((rejected(),None));};
+        if !super::admin_tasks::csrf(req){return Ok((err(StatusCode::FORBIDDEN,40300,"csrf_failed"),None));}
+        match op{
+            DeviceOperation::Create=>{
+                if !req.headers().get(header::CONTENT_TYPE).and_then(|v|v.to_str().ok())
+                    .and_then(|v|v.split(';').next()).is_some_and(|v|v.trim().eq_ignore_ascii_case("application/json")){
+                    return Ok((err(StatusCode::UNSUPPORTED_MEDIA_TYPE,41500,"unsupported_media_type"),None));
+                }
+                let input=match serde_json::from_slice::<Value>(req.body()){
+                    Ok(value) if value.is_object()=>value,_=>return Ok((bad(),None)),
+                };
+                if !input["name"].is_null()&&!input["name"].is_string(){return Ok((bad(),None));}
+                let name=input["name"].as_str().unwrap_or_default().trim();
+                if name.is_empty()||name.chars().count()>64{
+                    return Ok((err(StatusCode::BAD_REQUEST,40004,"invalid_name"),None));
+                }
+                for _ in 0..3{
+                    let prefix=app_base32(&random::<5>()?);
+                    let prefix_view=format!("czl_{prefix}_");
+                    let secret=Zeroizing::new(app_base32(&Zeroizing::new(random::<20>()?)[..]));
+                    let password=Zeroizing::new(format!("{prefix_view}{}",secret.as_str()));
+                    let hash=Zeroizing::new(new_hash(&self.hashes,&password)?);
+                    let id=uuid(&at)?;
+                    let stamp=shape(&at);
+                    let tx=state.db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|_|AccountsUnavailable)?;
+                    let rows=tx.execute("INSERT INTO app_passwords(public_id,user_id,name,prefix,hash,created_at,last_used_ip)
+                        VALUES(?,?,?,?,?,?,'') ON CONFLICT(prefix) DO NOTHING",
+                        params![id,actor.internal,name,prefix,hash.as_str(),stamp]).map_err(|_|AccountsUnavailable)?;
+                    if rows!=1{continue;}
+                    devices_audit(&tx,&actor,"POST","/api/admin/app-passwords",peer,&at)?;
+                    tx.commit().map_err(|_|AccountsUnavailable)?;
+                    let mut r=ok(json!({"id":id,"name":name,"prefix":prefix_view,"password":password.as_str(),
+                        "createdAt":fmt_time(Some(&stamp)).map_err(|_|AccountsUnavailable)?,"lastUsedAt":null,"lastUsedIp":""}));
+                    r.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+                    return Ok((r,None));
+                }
+                Err(AccountsUnavailable)
+            }
+            DeviceOperation::Revoke(id)=>{
+                let tx=state.db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|_|AccountsUnavailable)?;
+                if tx.execute("DELETE FROM app_passwords WHERE public_id=? AND user_id=?",
+                    params![id,actor.internal]).map_err(|_|AccountsUnavailable)?==0{
+                    return Ok((err(StatusCode::NOT_FOUND,40402,"app_password_not_found"),None));
+                }
+                devices_audit(&tx,&actor,"DELETE",req.uri().path(),peer,&at)?;
+                tx.commit().map_err(|_|AccountsUnavailable)?;
+                Ok((ok(json!({})),Some((actor.public,id.to_owned()))))
+            }
+        }
+    }
+}
+
+/// Owned management of the admin-entered Go OAuth app settings. Returning a
+/// settings view never discloses the secret; only the existing keyring can
+/// read the ciphertext when an authorized account refreshes.
+type OAuthKeyring=std::sync::Arc<crate::go_keyring::LegacyKeyring>;
+struct OAuthSettings{keys:OAuthKeyring,base:String}
+#[derive(Clone,Copy)]
+pub(crate) enum OAuthAppOperation<'a>{List,Put(&'a str),Delete(&'a str)}
+pub(crate) fn oauth_app_operation(req:&Request<Vec<u8>>)->Option<OAuthAppOperation<'_>>{
+    let path=req.uri().path();
+    if req.method()==Method::GET&&path=="/api/admin/oauth-apps"{return Some(OAuthAppOperation::List);}
+    let provider=path.strip_prefix("/api/admin/oauth-apps/")?;
+    if provider.is_empty()||provider.len()>32||!provider.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'){return None;}
+    match req.method(){&Method::PUT=>Some(OAuthAppOperation::Put(provider)),&Method::DELETE=>Some(OAuthAppOperation::Delete(provider)),_=>None}
+}
+#[derive(Default,serde::Deserialize)]
+#[serde(rename_all="camelCase")]
+struct OAuthInput{
+    #[serde(default)] client_id:String,
+    #[serde(default)] client_secret:Option<String>,
+    #[serde(default)] tenant:String,
+    #[serde(default)] secret_expires_at:Option<String>,
+}
+impl Drop for OAuthInput{
+    fn drop(&mut self){if let Some(s)=self.client_secret.as_mut(){zeroize::Zeroize::zeroize(s);}}
+}
+static GOOGLE_SCOPES:&[&str]=&["https://mail.google.com/"];
+static MICROSOFT_SCOPES:&[&str]=&["offline_access","openid","email","profile",
+    "https://outlook.office.com/IMAP.AccessAsUser.All","https://outlook.office.com/SMTP.Send"];
+fn oauth_scopes(provider:&str)->Option<&'static [&'static str]>{
+    match provider{"google"=>Some(GOOGLE_SCOPES),"microsoft"=>Some(MICROSOFT_SCOPES),_=>None}
+}
+fn expiry(raw:&str)->Option<DateTime<Utc>>{
+    DateTime::parse_from_rfc3339(raw).ok().map(|t|t.to_utc()).or_else(||
+        chrono::NaiveDate::parse_from_str(raw,"%Y-%m-%d").ok()?.and_hms_opt(0,0,0).map(|t|t.and_utc()))
+}
+fn oauth_view(db:&Connection,provider:&str,base:&str,at:&DateTime<Utc>)->Result<Value,AccountsUnavailable>{
+    let found:Option<(String,bool,String,Option<String>,Option<String>)>=db.query_row(
+        "SELECT client_id,coalesce(client_secret_sealed,'')<>'',coalesce(tenant,''),secret_expires_at,updated_at
+         FROM oauth_apps WHERE provider=?",[provider],
+        |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))
+        .optional().map_err(|_|AccountsUnavailable)?;
+    let (id,secret,tenant,expiry,updated)=found.unwrap_or_default();
+    let ends=match expiry.as_deref(){None=>None,Some(value)=>Some(parse(value).ok_or(AccountsUnavailable)?)};
+    let state=match ends.as_ref(){
+        None=>"unknown",
+        Some(end) if end<=at=>"expired",
+        Some(end) if end.signed_duration_since(*at)<=Duration::days(30)=>"expiring",
+        Some(_)=>"ok",
+    };
+    let mut v=json!({"provider":provider,"configured":!id.is_empty()&&secret,"clientId":id,"hasSecret":secret,
+        "redirectUri":format!("{base}/oauth/{provider}/callback"),"scopes":oauth_scopes(provider).ok_or(AccountsUnavailable)?,
+        "secretExpiresAt":optional_time(expiry).map_err(|_|AccountsUnavailable)?,
+        "secretState":state,"updatedAt":optional_time(updated).map_err(|_|AccountsUnavailable)?});
+    if !tenant.is_empty(){v["tenant"]=json!(tenant);}
+    // No link initiating tenant-wide permissions until its callback is owned.
+    Ok(v)
+}
+impl AdminAccounts{
+    pub(crate) fn with_oauth_settings(mut self,keys:OAuthKeyring,base:&str)->Result<Self,AccountsUnavailable>{
+        let base=crate::startup::origin(base.trim()).map_err(|_|AccountsUnavailable)?;
+        self.oauth_settings=Some(std::sync::Arc::new(OAuthSettings{keys,base}));
+        Ok(self)
+    }
+    pub(crate) fn route_oauth_app(&self,req:&Request<Vec<u8>>,op:OAuthAppOperation<'_>,now:DateTime<Utc>)->Response<Value>{
+        self.oauth_app_inner(req,op,now).unwrap_or_else(|_|failed())
+    }
+    fn oauth_app_inner(&self,req:&Request<Vec<u8>>,op:OAuthAppOperation<'_>,now:DateTime<Utc>)
+        ->Result<Response<Value>,AccountsUnavailable>{
+        let settings=self.oauth_settings.as_ref().ok_or(AccountsUnavailable)?;
+        if req.body().len()>MAX_REQUEST{return Ok(err(StatusCode::PAYLOAD_TOO_LARGE,41300,"request_too_large"));}
+        let Some(peer)=req.extensions().get::<TrustedPeer>().map(|t|t.ip())else{return Ok(rejected());};
+        let mut state=self.shared.lock().map_err(|_|AccountsUnavailable)?;
+        let Some((_,actor))=principal(&state.db,req,&now)?else{return Ok(rejected());};
+        if actor.role!="admin"{return Ok(err(StatusCode::FORBIDDEN,40300,"forbidden"));}
+        if matches!(op,OAuthAppOperation::List){
+            let entries=["google","microsoft"].into_iter().map(|key|oauth_view(&state.db,key,&settings.base,&now))
+                .collect::<Result<Vec<_>,_>>()?;
+            return Ok(ok(json!(entries)));
+        }
+        if !super::admin_tasks::csrf(req){return Ok(err(StatusCode::FORBIDDEN,40300,"csrf_failed"));}
+        let provider=match op{OAuthAppOperation::Put(key)|OAuthAppOperation::Delete(key)=>key,
+            OAuthAppOperation::List=>return Err(AccountsUnavailable)};
+        if oauth_scopes(provider).is_none(){return Ok(err(StatusCode::NOT_FOUND,40432,"oauth_provider_not_found"));}
+        if matches!(op,OAuthAppOperation::Delete(_)){
+            let tx=state.db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|_|AccountsUnavailable)?;
+            tx.execute("DELETE FROM oauth_apps WHERE provider=?",[provider]).map_err(|_|AccountsUnavailable)?;
+            devices_audit(&tx,&actor,"DELETE",req.uri().path(),peer,&now)?;
+            tx.commit().map_err(|_|AccountsUnavailable)?;
+            return Ok(ok(json!({})));
+        }
+        if !req.headers().get(header::CONTENT_TYPE).and_then(|v|v.to_str().ok())
+            .and_then(|v|v.split(';').next()).is_some_and(|v|v.trim().eq_ignore_ascii_case("application/json")){
+            return Ok(err(StatusCode::UNSUPPORTED_MEDIA_TYPE,41500,"unsupported_media_type"));
+        }
+        let input:OAuthInput=match serde_json::from_slice(req.body()){Ok(v)=>v,Err(_)=>return Ok(bad())};
+        let id=input.client_id.trim();
+        if id.is_empty()||id.len()>256||id.chars().any(char::is_whitespace){
+            return Ok(err(StatusCode::BAD_REQUEST,40041,"invalid_client_id"));
+        }
+        let tenant=input.tenant.trim();
+        if tenant.len()>64||!tenant.bytes().all(|b|b.is_ascii_alphanumeric()||b".-".contains(&b)){return Ok(bad());}
+        let expires=match input.secret_expires_at.as_deref(){
+            None|Some("")=>None,
+            Some(raw)=>match expiry(raw){
+                Some(value)=>Some(shape(&value)),None=>return Ok(err(StatusCode::BAD_REQUEST,40040,"invalid_secret_expiry")),
+            },
+        };
+        let tx=state.db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|_|AccountsUnavailable)?;
+        let sealed=if let Some(secret)=input.client_secret.as_deref().filter(|s|!s.is_empty()){
+            if secret.len()>1024||secret.as_bytes().contains(&0){return Ok(err(StatusCode::BAD_REQUEST,40038,"missing_client_secret"));}
+            settings.keys.seal(crate::go_keyring::Purpose::OAuthClient,&crate::legacy_rotation::AssociatedData{
+                table:"oauth_apps",row:provider,column:"client_secret_sealed",
+            },secret.as_bytes()).map_err(|_|AccountsUnavailable)?
+        }else{
+            tx.query_row("SELECT coalesce(client_secret_sealed,'') FROM oauth_apps WHERE provider=?",
+                [provider],|r|r.get::<_,String>(0)).optional().map_err(|_|AccountsUnavailable)?.unwrap_or_default()
+        };
+        if sealed.is_empty(){return Ok(err(StatusCode::BAD_REQUEST,40038,"missing_client_secret"));}
+        let at=shape(&now);
+        tx.execute("INSERT INTO oauth_apps(provider,client_id,client_secret_sealed,tenant,secret_expires_at,updated_at,updated_by)
+            VALUES(?,?,?,?,?,?,?) ON CONFLICT(provider) DO UPDATE SET client_id=excluded.client_id,
+            client_secret_sealed=excluded.client_secret_sealed,tenant=excluded.tenant,secret_expires_at=excluded.secret_expires_at,
+            updated_at=excluded.updated_at,updated_by=excluded.updated_by",
+            params![provider,id,sealed,tenant,expires,at,actor.public]).map_err(|_|AccountsUnavailable)?;
+        devices_audit(&tx,&actor,"PUT",req.uri().path(),peer,&now)?;
+        let response=oauth_view(&tx,provider,&settings.base,&now)?;
+        tx.commit().map_err(|_|AccountsUnavailable)?;
+        Ok(ok(response))
     }
 }
