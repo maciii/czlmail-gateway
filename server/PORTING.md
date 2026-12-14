@@ -1,12 +1,12 @@
 # Porting conventions (temporary, deleted at cutover)
 
-`server/` is a from-scratch Rust port of the Go gateway at the repository root. The Go code is the source of truth and stays untouched until cutover.
+`server/` is a from-scratch Rust port of the Go gateway at the repository root. The Go code is the source of truth and stays untouched until cutover, when it is deleted in one step: every Go test worth keeping, including the end-to-end tests in `pkg/gatewaytest`, must exist in Rust by then.
 
 ## What "ported" means
 
 - Port package by package, file by file. Rust module paths mirror Go: `service/mailindex/store.go` → `server/src/service/mailindex/store.rs`, `pkg/imapc` → `server/src/pkg/imapc`. Names are the Go names in Rust case, so the next person can read both side by side.
 - Behaviour is identical as seen from outside: HTTP routes, status codes, headers, cookies, JSON field names and order-insensitive content, numeric error codes and English identifiers, JMAP states and ids, log fields, environment variables, CLI.
-- Data is identical: the Rust binary must open a data directory written by the Go binary (and the reverse while both exist). Same SQLite tables, column names, column types, indexes, value encodings (GORM time strings, booleans, JSON columns, sealed-secret envelopes with the same AAD), same file layout under the data dir.
+- Data is identical: the Rust binary must open a data directory written by the Go binary and carry on. The cutover is one-way (Go is deleted afterwards), so Go reading Rust-written data is not a requirement. Same SQLite tables, column names, column types, indexes, value encodings (GORM time strings, booleans, JSON columns, sealed-secret envelopes with the same AAD), same file layout under the data dir.
 - Port the package's Go tests too (same cases, same names in snake_case). A package is not done until its ported tests pass.
 - Do not port Go quirks that only exist in error text of the Go standard library (e.g. `json: cannot unmarshal …`); keep the JMAP error `type` and give a plain description.
 - Do not add features, limits, gates or "safety" fences Go does not have.
