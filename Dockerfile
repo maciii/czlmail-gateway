@@ -10,15 +10,57 @@ RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
-FROM golang:1.26-alpine AS build
+# Gateway (server/): cross-compiled on the build host to a static musl binary for the
+# target platform. Zig is the C compiler and linker for the target, which the bundled
+# SQLite and ring need; nothing runs under emulation.
+# RUST_VERSION must equal the channel in server/rust-toolchain.toml (checked below).
+FROM --platform=$BUILDPLATFORM rust:1.100.1-slim-trixie AS build
+ARG RUST_VERSION=1.100.1
+ARG ZIG_VERSION=0.15.2
+ARG CARGO_ZIGBUILD_VERSION=0.25.0
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
+ && rm -rf /var/lib/apt/lists/* \
+ && arch="$(uname -m)" \
+ && curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-${arch}-linux-${ZIG_VERSION}.tar.xz" \
+    | tar -xJ -C /opt \
+ && ln -s "/opt/zig-${arch}-linux-${ZIG_VERSION}/zig" /usr/local/bin/zig \
+ && curl -fsSL "https://github.com/rust-cross/cargo-zigbuild/releases/download/v${CARGO_ZIGBUILD_VERSION}/cargo-zigbuild-${arch}-unknown-linux-gnu.tar.xz" \
+    | tar -xJ -C /usr/local/bin --strip-components=1 \
+ && zig version && cargo-zigbuild --version
+ARG TARGETARCH
+RUN case "$TARGETARCH" in \
+      amd64) echo x86_64-unknown-linux-musl ;; \
+      arm64) echo aarch64-unknown-linux-musl ;; \
+      *) echo "unsupported TARGETARCH $TARGETARCH" >&2; exit 1 ;; \
+    esac > /rust-target \
+ && rustup target add "$(cat /rust-target)"
 WORKDIR /src
-COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
-COPY . .
+# The toolchain file would make rustup fetch clippy and rustfmt; the image already has
+# the pinned toolchain.
+ENV RUSTUP_TOOLCHAIN=${RUST_VERSION} \
+    CARGO_TERM_COLOR=never
+
+# Dependencies first: a stub crate with the real manifest, so source edits reuse this layer.
+COPY server/Cargo.toml server/Cargo.lock server/rust-toolchain.toml ./
+RUN grep -q "^channel = \"${RUST_VERSION}\"" rust-toolchain.toml \
+    || { echo "RUST_VERSION ${RUST_VERSION} does not match server/rust-toolchain.toml" >&2; exit 1; }
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/src/target,id=czlmail-gateway-target-${TARGETARCH},sharing=locked \
+    mkdir -p src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs \
+ && cargo zigbuild --release --locked --target "$(cat /rust-target)" \
+ && rm -rf src
+
+COPY server/src ./src
+COPY server/migrations ./migrations
 ARG VERSION=dev
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/gateway .
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/src/target,id=czlmail-gateway-target-${TARGETARCH},sharing=locked \
+    touch src/main.rs src/lib.rs \
+ && GATEWAY_VERSION="${VERSION}" cargo zigbuild --release --locked --bin gateway --target "$(cat /rust-target)" \
+ && mkdir -p /out && cp "target/$(cat /rust-target)/release/gateway" /out/gateway
 
 FROM alpine:3.22
 RUN apk add --no-cache ca-certificates tzdata \

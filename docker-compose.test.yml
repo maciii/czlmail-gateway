@@ -4,7 +4,7 @@
 #   docker compose -f docker-compose.test.yml up -d
 #   GATEWAY_TEST_IMAP_ADDR=127.0.0.1:1143 GATEWAY_TEST_IMAP_BASIC_ADDR=127.0.0.1:1144 \
 #   GATEWAY_TEST_SMTP_ADDR=127.0.0.1:1025 GATEWAY_TEST_MAILPIT_URL=http://127.0.0.1:8025 \
-#   go test ./...
+#   (cd server && cargo test)
 #   docker compose -f docker-compose.test.yml down -v
 name: czlmail-gateway-test
 
@@ -17,7 +17,7 @@ x-dovecot: &dovecot
 services:
   # Full tier: CONDSTORE, QRESYNC, NOTIFY, IDLE, MOVE, UIDPLUS, SPECIAL-USE, LIST-STATUS.
   # Dovecot has no OBJECTID (RFC 8474); it offers X-GUID instead. OBJECTID is covered by
-  # pkg/gmailtest with Options.ObjectID.
+  # the gmailtest fake (server/src/pkg/gmailtest) with `Options::object_id`.
   dovecot:
     <<: *dovecot
     ports:
