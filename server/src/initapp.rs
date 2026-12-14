@@ -1,28 +1,43 @@
 //! Assembles the gateway: config, database, keyring, HTTP server.
 
+mod app;
+mod auth;
+mod http;
 pub mod logger;
+mod newmail;
+
+#[cfg(test)]
+mod app_test;
+#[cfg(test)]
+mod overview_test;
+#[cfg(test)]
+mod push_test;
+#[cfg(test)]
+mod router_test;
+#[cfg(test)]
+mod testutil;
 
 use std::time::Duration;
 
-use std::sync::Arc;
-
-use axum::Router;
-use axum::routing::get;
 use sqlx::SqlitePool;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
+pub use app::{App, Options, new_app, new_app_with};
+pub use auth::Auth;
+
 use crate::config::{self, Config};
-use crate::handler::admin_errors::ApiError;
-use crate::handler::admin_web;
-use crate::handler::health::{self, Health};
-use crate::{database, middleware, service};
+use crate::handler::admin_web::ADMIN_WEB_PREFIX;
+use crate::pkg::jmapserver;
+use crate::service::accounts::Accounts;
+use crate::service::accounts_setup::SETUP_TOKEN_TTL;
+use crate::{database, service};
 
 /// Carries the previous master key during `gateway rotate-key`.
 pub const ENV_OLD_MASTER_KEY: &str = "GATEWAY_OLD_MASTER_KEY";
 
 /// How long in-flight requests may run after a shutdown signal.
-const SHUTDOWN_GRACE: Duration = Duration::from_secs(15);
+pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(15);
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -30,61 +45,55 @@ pub enum Error {
     Config(#[from] config::Error),
     #[error(transparent)]
     Database(#[from] database::Error),
+    #[error(transparent)]
+    Service(#[from] service::errors::Error),
+    #[error(transparent)]
+    Jmap(#[from] jmapserver::Error),
+    #[error("mail cache: {0}")]
+    MailCache(#[source] std::io::Error),
     #[error("rotate master key: {0}")]
-    RotateKey(service::errors::Error),
+    RotateKey(#[source] service::errors::Error),
     #[error("listen {addr}: {source}")]
     Listen {
         addr: String,
         source: std::io::Error,
     },
-    #[error("serve: {0}")]
-    Serve(std::io::Error),
     #[error("shutdown: requests still running after {SHUTDOWN_GRACE:?}")]
     ShutdownTimeout,
 }
 
-/// Runs the gateway until `shutdown` is cancelled, then drains in-flight requests for up
-/// to 15 s.
+/// Makes ring the process-wide rustls crypto provider. Every TLS client (IMAP, SMTP,
+/// OAuth, Gmail API, push) builds its configuration from it; call it before the first
+/// one is built. Later calls do nothing.
+pub fn install_crypto_provider() {
+    crate::pkg::netx::tls::install_default_provider();
+}
+
+/// Runs the gateway until `shutdown` is cancelled, then shuts down gracefully: open
+/// EventSource streams end, in-flight requests get up to 15 s, then the background
+/// jobs and upstreams stop. `db` must be open; the caller closes it afterwards.
 pub async fn serve(
     cfg: &Config,
     db: SqlitePool,
-    version: &'static str,
+    version: &str,
     shutdown: CancellationToken,
 ) -> Result<(), Error> {
-    let app =
-        router(cfg, db, version).into_make_service_with_connect_info::<std::net::SocketAddr>();
-    let listener = bind(&cfg.listen).await?;
-    tracing::info!(
-        version,
-        listen = %cfg.listen,
-        base_url = %cfg.base_url,
-        data_dir = %cfg.data_dir,
-        "gateway started"
-    );
-
-    let stop = CancellationToken::new();
-    let server = axum::serve(listener, app).with_graceful_shutdown(stop.clone().cancelled_owned());
-    let mut task = tokio::spawn(async move { server.await });
-    tokio::select! {
-        res = &mut task => return join_result(res),
-        () = shutdown.cancelled() => {}
+    let app = new_app(cfg, db, version).await?;
+    let res = async {
+        print_setup_link(&app.auth.accounts, &cfg.base_url).await?;
+        let listener = bind(&cfg.listen).await?;
+        tracing::info!(
+            version,
+            listen = %cfg.listen,
+            base_url = %cfg.base_url,
+            data_dir = %cfg.data_dir,
+            "gateway started"
+        );
+        app.serve(listener, shutdown).await
     }
-    tracing::info!("shutting down");
-    stop.cancel();
-    match tokio::time::timeout(SHUTDOWN_GRACE, &mut task).await {
-        Ok(res) => join_result(res),
-        Err(_) => {
-            task.abort();
-            Err(Error::ShutdownTimeout)
-        }
-    }
-}
-
-fn join_result(res: Result<std::io::Result<()>, tokio::task::JoinError>) -> Result<(), Error> {
-    match res {
-        Ok(r) => r.map_err(Error::Serve),
-        Err(e) => Err(Error::Serve(std::io::Error::other(e))),
-    }
+    .await;
+    app.close().await;
+    res
 }
 
 /// Binds a Go-style listen address: `:8080` means every interface (IPv6 and IPv4 where
@@ -105,16 +114,35 @@ pub async fn bind(listen: &str) -> Result<TcpListener, Error> {
     }
 }
 
-fn router(cfg: &Config, db: SqlitePool, version: &'static str) -> Router {
-    let (web, installed) = admin_web::new_admin_web(&cfg.web_dir);
-    if !installed {
-        tracing::warn!(dir = %cfg.web_dir, "admin web not found; /admin/ answers 503");
+/// Logs the one-time owner setup link while the gateway has no user. The link is valid
+/// for 30 minutes and only once; restart the gateway for a new one.
+pub async fn print_setup_link(accounts: &Accounts, base_url: &str) -> Result<(), Error> {
+    let token = accounts.issue_setup_token().await?;
+    if token.is_empty() {
+        return Ok(());
     }
-    let app = Router::new()
-        .route("/healthz", get(health::health))
-        .with_state(Health { db, version });
-    let app = admin_web::mount(app, web).fallback(|| async { ApiError::NOT_FOUND });
-    middleware::common(app, middleware::client_ip_fn(Arc::new(cfg.clone())))
+    let link = setup_link(base_url, &token);
+    tracing::warn!(
+        setup_url = %link,
+        expires_in = %go_duration(SETUP_TOKEN_TTL),
+        "no user yet: open the setup link to create the owner account (valid 30 minutes, once; restart for a new link)"
+    );
+    Ok(())
+}
+
+fn setup_link(base_url: &str, token: &str) -> String {
+    let token: String = form_urlencoded::byte_serialize(token.as_bytes()).collect();
+    format!("{base_url}{ADMIN_WEB_PREFIX}/setup/?token={token}")
+}
+
+/// A whole-second duration as Go's `time.Duration.String` writes it ("30m0s").
+fn go_duration(d: Duration) -> String {
+    let s = d.as_secs();
+    match (s / 3600, s / 60 % 60, s % 60) {
+        (0, 0, s) => format!("{s}s"),
+        (0, m, s) => format!("{m}m{s}s"),
+        (h, m, s) => format!("{h}h{m}m{s}s"),
+    }
 }
 
 /// Re-encrypts all stored secrets from GATEWAY_OLD_MASTER_KEY to GATEWAY_MASTER_KEY.
@@ -135,78 +163,20 @@ pub async fn rotate_key() -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use axum::body::{Body, to_bytes};
-    use http::Request;
-    use tower::ServiceExt;
-
     use super::*;
 
-    fn config(listen: &str) -> Config {
-        let key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-        let listen = listen.to_owned();
-        Config::load_from(move |k| match k {
-            config::ENV_MASTER_KEY => Some(key.to_owned()),
-            config::ENV_BASE_URL => Some("https://gw.example.com".to_owned()),
-            config::ENV_LISTEN => Some(listen.clone()),
-            _ => None,
-        })
-        .unwrap()
+    #[test]
+    fn durations() {
+        assert_eq!(go_duration(SETUP_TOKEN_TTL), "30m0s");
+        assert_eq!(go_duration(Duration::from_secs(5)), "5s");
+        assert_eq!(go_duration(Duration::from_secs(7322)), "2h2m2s");
     }
 
-    #[tokio::test]
-    async fn healthz() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = database::open(dir.path()).await.unwrap();
-        let resp = router(&config(":0"), db.clone(), "test")
-            .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), 200);
-        assert!(resp.headers().contains_key("x-request-id"));
-        let body = to_bytes(resp.into_body(), 1024).await.unwrap();
+    #[test]
+    fn setup_links() {
         assert_eq!(
-            &body[..],
-            br#"{"code":200,"data":{"status":"ok","version":"test"},"msg":"success"}"#
+            setup_link("https://gw.example.com", "a+b/c"),
+            "https://gw.example.com/admin/setup/?token=a%2Bb%2Fc"
         );
-
-        let resp = router(&config(":0"), db.clone(), "test")
-            .oneshot(Request::head("/healthz").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), 200);
-        assert!(to_bytes(resp.into_body(), 1024).await.unwrap().is_empty());
-
-        let resp = router(&config(":0"), db.clone(), "test")
-            .oneshot(Request::get("/nope").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), 404);
-
-        db.close().await;
-        let resp = router(&config(":0"), db, "test")
-            .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), 503);
-        let body = to_bytes(resp.into_body(), 1024).await.unwrap();
-        assert_eq!(
-            &body[..],
-            br#"{"code":50300,"data":{},"msg":"database_unavailable"}"#
-        );
-    }
-
-    #[tokio::test]
-    async fn serve_stops_on_shutdown() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = database::open(dir.path()).await.unwrap();
-        let token = CancellationToken::new();
-        let stop = token.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            stop.cancel();
-        });
-        serve(&config("127.0.0.1:0"), db, "test", token)
-            .await
-            .unwrap();
     }
 }

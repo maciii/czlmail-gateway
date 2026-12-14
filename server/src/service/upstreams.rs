@@ -144,7 +144,7 @@ impl Upstreams {
     }
 
     /// Loads an upstream the actor may manage.
-    pub(super) async fn find_row(&self, actor: &User, public_id: &str) -> Result<Upstream, Error> {
+    pub(crate) async fn find_row(&self, actor: &User, public_id: &str) -> Result<Upstream, Error> {
         let up: Upstream =
             sqlx::query_as("SELECT * FROM upstreams WHERE public_id = ? ORDER BY id LIMIT 1")
                 .bind(public_id)

@@ -23,6 +23,7 @@ const VERSION: &str = match option_env!("GATEWAY_VERSION") {
 #[tokio::main]
 async fn main() -> ExitCode {
     initapp::logger::init();
+    initapp::install_crypto_provider();
     let cmd = std::env::args().nth(1).unwrap_or_default();
     if cmd == "version" {
         // Only the version on stdout, so scripts can read it.
@@ -59,7 +60,8 @@ async fn serve() -> anyhow::Result<()> {
     Ok(res?)
 }
 
-/// Cancels `token` on Ctrl-C or SIGTERM.
+/// Cancels `token` on Ctrl-C or SIGTERM (on Windows: Ctrl-C, Ctrl-Break, closing the
+/// console or shutting down, which Go reports as os.Interrupt and SIGTERM).
 async fn shutdown_signal(token: CancellationToken) {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
@@ -73,7 +75,21 @@ async fn shutdown_signal(token: CancellationToken) {
             Err(_) => std::future::pending::<()>().await,
         }
     };
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    let term = async {
+        use tokio::signal::windows::{ctrl_break, ctrl_close, ctrl_shutdown};
+        let (Ok(mut brk), Ok(mut close), Ok(mut shut)) =
+            (ctrl_break(), ctrl_close(), ctrl_shutdown())
+        else {
+            return std::future::pending::<()>().await;
+        };
+        tokio::select! {
+            _ = brk.recv() => {}
+            _ = close.recv() => {}
+            _ = shut.recv() => {}
+        }
+    };
+    #[cfg(not(any(unix, windows)))]
     let term = std::future::pending::<()>();
     tokio::select! {
         () = ctrl_c => {}

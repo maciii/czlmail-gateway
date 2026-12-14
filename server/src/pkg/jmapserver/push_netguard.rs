@@ -247,10 +247,7 @@ pub(crate) fn new_push_client(
     for c in extra_roots {
         roots.add(c.clone()).map_err(Error::PushTls)?;
     }
-    // ring is the only crypto provider the image may carry; it has no
-    // post-quantum key exchange, which is what the deprecation is about.
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(crate::pkg::netx::tls::ring_provider());
     let tls = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(Error::PushTls)?

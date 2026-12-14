@@ -10,13 +10,13 @@ use super::admin_errors::ApiError;
 #[derive(Clone)]
 pub struct Health {
     pub db: SqlitePool,
-    pub version: &'static str,
+    pub version: String,
 }
 
 #[derive(Serialize)]
-struct HealthView {
+struct HealthView<'a> {
     status: &'static str,
-    version: &'static str,
+    version: &'a str,
 }
 
 /// GET (and HEAD) /healthz.
@@ -27,7 +27,7 @@ pub async fn health(State(h): State<Health>) -> Response {
     }
     resputil::ok(HealthView {
         status: "ok",
-        version: h.version,
+        version: &h.version,
     })
     .into_response()
 }
