@@ -12,11 +12,11 @@ use super::masterkey::load_keyring;
 use super::oauth::{self, Provider, Token};
 use super::oauth_apps::OAuthAppInput;
 use super::oauth_flow::{
-    OAuth, OAuthStart, ProxyInput, UpstreamRunner, UpstreamWriter, admin_consent_answer,
-    scopes_granted,
+    OAuth, OAuthStart, UpstreamRunner, UpstreamWriter, admin_consent_answer, scopes_granted,
 };
 use super::oauth_tokens::TokenErrorKind;
 use super::publicid::new_public_id;
+use super::upstreams::ProxyInput;
 use crate::database;
 use crate::model::{GoTime, ROLE_OWNER, ROLE_USER, Upstream, User};
 use crate::pkg::oauthtest;

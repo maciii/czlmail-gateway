@@ -205,7 +205,7 @@ async fn update_user_tx(
 }
 
 /// The owner manages everyone, admins manage users and themselves.
-fn can_manage(actor: &User, target: &User) -> Result<(), Error> {
+pub(super) fn can_manage(actor: &User, target: &User) -> Result<(), Error> {
     if actor.role == ROLE_OWNER
         || (actor.role == ROLE_ADMIN && (target.role == ROLE_USER || target.id == actor.id))
     {

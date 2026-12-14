@@ -9,12 +9,12 @@ use tokio_util::task::TaskTracker;
 
 use super::accounts::{Clock, system_clock};
 use super::accounts_session::AdminPrincipal;
-use super::app_passwords::random_b32;
 use super::errors::{Error, RateLimitError};
 use super::oauth::{self, Provider};
 use super::oauth_tokens::TokenEntry;
 use super::publicid::new_token;
-use crate::model::{GoTime, PROXY_FOLLOW, Upstream, User};
+use super::upstreams::{ProxyInput, blank_upstream, new_account_id};
+use crate::model::{Upstream, User};
 use crate::pkg::crypto::Keyring;
 
 // Flow limits.
@@ -25,16 +25,6 @@ pub(super) const OAUTH_HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 pub(super) const OAUTH_REFRESH_EARLY: TimeDelta = TimeDelta::minutes(5);
 pub(super) const OAUTH_REVOKE_TIMEOUT: Duration = Duration::from_secs(30);
 const OAUTH_CALLBACK_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// A proxy choice for a new upstream (`service::upstreams` validates and applies it).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ProxyInput {
-    /// `model::PROXY_FOLLOW`, `PROXY_NONE` or `PROXY_CUSTOM`.
-    pub mode: String,
-    /// Custom only.
-    pub url: String,
-    pub password: Option<String>,
-}
 
 /// What the flow needs from the upstream service (`service::upstreams`).
 pub trait UpstreamWriter: Send + Sync {
@@ -137,11 +127,6 @@ pub struct OAuthResult {
 pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     // Every critical section leaves the map consistent.
     m.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// A new JMAP accountId: "a" + 20 base32 characters.
-pub fn new_account_id() -> String {
-    format!("a{}", random_b32(20))
 }
 
 impl OAuth {
@@ -480,44 +465,6 @@ fn query_get<'a>(q: &'a [(String, String)], key: &str) -> &'a str {
     q.iter()
         .find(|(k, _)| k == key)
         .map_or("", |(_, v)| v.as_str())
-}
-
-/// A new upstream row with Go's zero values, and the column defaults GORM fills in
-/// for the zero ones (status syncing, sent copy auto).
-fn blank_upstream(public_id: String, user_id: i64, kind: String) -> Upstream {
-    Upstream {
-        id: 0,
-        public_id,
-        user_id,
-        kind,
-        name: String::new(),
-        email: String::new(),
-        imap_host: Some(String::new()),
-        imap_port: Some(0),
-        imap_tls: Some(String::new()),
-        imap_username: Some(String::new()),
-        smtp_host: Some(String::new()),
-        smtp_port: Some(0),
-        smtp_tls: Some(String::new()),
-        smtp_username: Some(String::new()),
-        password_sealed: Some(String::new()),
-        smtp_password_sealed: Some(String::new()),
-        oauth_token_sealed: Some(String::new()),
-        proxy_mode: PROXY_FOLLOW.to_owned(),
-        proxy_url: Some(String::new()),
-        proxy_password_sealed: Some(String::new()),
-        paused: false,
-        is_default: false,
-        address_pending: false,
-        status: "syncing".to_owned(),
-        status_code: Some(0),
-        status_since: Some(GoTime::zero()),
-        last_error: Some(String::new()),
-        server_caps: Some(String::new()),
-        sent_copy: "auto".to_owned(),
-        created_at: None,
-        updated_at: None,
-    }
 }
 
 /// Reports whether `granted` (space-separated, as the token answer lists it; empty when

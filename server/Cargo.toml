@@ -36,7 +36,7 @@ http-body-util = "0.1.5"
 httpdate = "1.0.3"
 p256 = { version = "0.14.0", default-features = false, features = ["ecdh", "arithmetic", "std"] }
 quoted_printable = "0.5.2"
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "socks"] }
 rust-web-utils = { version = "0.1.3", features = ["axum", "tower", "bootutil"] }
 rustls = { version = "0.23.49", default-features = false, features = ["std", "ring", "tls12"] }
 rustls-native-certs = "0.8.5"
