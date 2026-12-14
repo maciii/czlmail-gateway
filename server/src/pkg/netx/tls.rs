@@ -1,4 +1,4 @@
-//! TLS client side for upstream connections. Like Go's `crypto/tls`, the
+//! TLS client side for upstream connections. The
 //! default configuration trusts the system CA store; when the system store is
 //! empty (minimal containers) the Mozilla roots from `webpki-roots` are used.
 

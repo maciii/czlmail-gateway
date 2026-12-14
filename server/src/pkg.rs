@@ -1,4 +1,4 @@
-//! Shared libraries, ported from Go `pkg/*`.
+//! Shared libraries: crypto, the IMAP client, the JMAP server, networking, test fakes.
 
 pub mod crypto;
 pub mod imapc;

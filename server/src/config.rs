@@ -59,7 +59,7 @@ pub struct Config {
     /// Public origin of the gateway without a trailing slash, used for Session URLs and
     /// OAuth redirect URIs.
     pub base_url: String,
-    /// HTTP listen address, Go style (`:8080` listens on every interface).
+    /// HTTP listen address; a bare port (`:8080`) listens on every interface.
     pub listen: String,
     /// Holds gateway.sqlite, the per-upstream databases and temporary blobs.
     pub data_dir: String,
@@ -169,7 +169,7 @@ impl Config {
     }
 }
 
-/// Lenient like Go's decoders: padding as written, trailing bits not checked.
+/// Lenient decoding: padding as written, trailing bits not checked.
 const fn lenient(alphabet: &alphabet::Alphabet, padding: DecodePaddingMode) -> GeneralPurpose {
     GeneralPurpose::new(
         alphabet,

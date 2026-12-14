@@ -1,4 +1,4 @@
-//! Business logic and data access, ported from Go `service/*`.
+//! Business logic and data access.
 
 pub mod account_rows;
 pub mod accounts;

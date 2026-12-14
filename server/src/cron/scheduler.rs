@@ -231,7 +231,7 @@ impl Scheduler {
 async fn run_loop(t: Arc<Entry>, ctx: CancellationToken) {
     let every = t.def.interval;
     let mut tick = tokio::time::interval_at(Instant::now() + every, every);
-    // Like a Go ticker: a tick missed during a long run fires once, the rest are dropped.
+    // A tick missed during a long run fires once, the rest are dropped.
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
         let next = chrono::Duration::from_std(every)

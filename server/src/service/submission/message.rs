@@ -50,7 +50,7 @@ pub(super) fn parse_header(raw: &[u8]) -> Result<Header, InvalidMessage> {
     })
 }
 
-/// Reads the header block as Go's textproto.Reader.ReadMIMEHeader does: keys
+/// Reads the header block: keys
 /// (lower-cased here) must be tokens, continuation lines are joined with one
 /// space, and a header without the ending blank line is accepted when it has
 /// at least one field.

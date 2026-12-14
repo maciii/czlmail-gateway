@@ -236,7 +236,7 @@ pub type SyncOutcome = (States, Result<(), Error>);
 
 /// One connected mailbox. Methods may be called concurrently; an
 /// implementation limits its own connections. Optional capabilities are
-/// reached through the `as_*` methods (Go's type assertions); the defaults say
+/// reached through the `as_*` methods; the defaults say
 /// "not supported".
 #[async_trait]
 pub trait Upstream: Send + Sync {

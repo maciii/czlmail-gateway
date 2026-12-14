@@ -96,7 +96,7 @@ pub async fn serve(
     res
 }
 
-/// Binds a Go-style listen address: `:8080` means every interface (IPv6 and IPv4 where
+/// Binds a listen address; a bare port (`:8080`) means every interface (IPv6 and IPv4 where
 /// the system allows dual-stack, IPv4 otherwise).
 pub async fn bind(listen: &str) -> Result<TcpListener, Error> {
     let err = |source| Error::Listen {
@@ -135,7 +135,7 @@ fn setup_link(base_url: &str, token: &str) -> String {
     format!("{base_url}{ADMIN_WEB_PREFIX}/setup/?token={token}")
 }
 
-/// A whole-second duration as Go's `time.Duration.String` writes it ("30m0s").
+/// A whole-second duration as "45s", "30m0s" or "1h0m0s".
 fn go_duration(d: Duration) -> String {
     let s = d.as_secs();
     match (s / 3600, s / 60 % 60, s % 60) {

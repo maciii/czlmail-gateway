@@ -23,7 +23,7 @@ pub fn valid_email(raw: &str) -> Result<String, Error> {
     Ok(e)
 }
 
-/// Whether `s` is a bare RFC 5322 addr-spec as Go's `net/mail` parses it back
+/// Whether `s` is a bare RFC 5322 addr-spec that an address parser returns
 /// unchanged: the local part is atext and dots (dots anywhere), the domain a
 /// dot-atom.
 fn is_addr_spec(s: &str) -> bool {

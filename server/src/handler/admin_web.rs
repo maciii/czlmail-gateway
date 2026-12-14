@@ -135,7 +135,7 @@ fn redirect_keep_query(req: &Request, to: &str, status: StatusCode) -> Response 
     redirect(req, loc, status)
 }
 
-/// Like Go's http.Redirect: the Location, and for GET and HEAD a short HTML body.
+/// A redirect: the Location, and for GET and HEAD a short HTML body.
 fn redirect(req: &Request, loc: String, status: StatusCode) -> Response {
     let Ok(v) = HeaderValue::from_str(&loc) else {
         return ApiError::NOT_FOUND.into_response();
@@ -168,7 +168,7 @@ fn html_escape(s: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-/// Like Go's http.Error.
+/// A plain-text error: the message and a newline, not sniffable.
 fn plain_error(status: StatusCode, msg: &str) -> Response {
     let mut resp = (status, format!("{msg}\n")).into_response();
     let h = resp.headers_mut();

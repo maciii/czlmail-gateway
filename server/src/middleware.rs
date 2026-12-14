@@ -57,7 +57,7 @@ pub fn client_ip_fn(cfg: Arc<Config>) -> ClientIpFn {
 
 /// The direct peer, or 0.0.0.0:0 when the server does not record it (tests). IPv4
 /// peers of the dual-stack listener arrive as `::ffff:a.b.c.d` and are returned as
-/// plain IPv4, as Go reports them.
+/// plain IPv4.
 pub fn remote_addr(ext: &http::Extensions) -> SocketAddr {
     ext.get::<ConnectInfo<SocketAddr>>()
         .map_or(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)), |c| {

@@ -1,11 +1,12 @@
-//! On-disk compatibility with the Go gateway's index files.
+//! On-disk compatibility with index files written by the Go gateway.
 //!
-//! The fixtures under testdata/mailindex were produced by driving the Go
-//! package: `schema.json` is its sqlite_master, `go_index.sqlite` the file it
-//! left after the script below, `go_result.json` its states, hook calls,
-//! reads, /changes answers and table dumps. The same script runs here and must
-//! give the same answers and rows (wall-clock columns aside; thread ids are
-//! random and compared through the email that created them).
+//! The fixtures under testdata/mailindex were produced by driving the former Go
+//! implementation's index package (do not regenerate): `schema.json` is its
+//! sqlite_master, `go_index.sqlite` the file it left after the script below,
+//! `go_result.json` its states, hook calls, reads, /changes answers and table
+//! dumps. The same script runs here and must give the same answers and rows
+//! (wall-clock columns aside; thread ids are random and compared through the
+//! email that created them).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -112,7 +113,7 @@ impl Run {
     }
 }
 
-/// The script of the Go fixture generator, step for step.
+/// The script the fixtures were generated with, step for step.
 async fn script(s: &Store) -> Run {
     let mut r = Run::default();
     r.step(s, async |tx, r| {
@@ -588,7 +589,7 @@ async fn same_script_same_result() {
     assert_same("tables", &norm_go(&want), &norm_rust(&got));
     s.close().await;
 
-    // Leaves the file for a check by the Go binary.
+    // Leaves the file for an external check (MAILINDEX_EXPORT_DIR).
     if let Ok(out) = std::env::var("MAILINDEX_EXPORT_DIR") {
         std::fs::copy(
             dir.path().join("upstreams/acc1.sqlite"),
@@ -610,7 +611,7 @@ async fn go_file_reads_and_writes() {
     .unwrap();
     let s = Store::open(dir.path(), "acc1").await.unwrap();
 
-    // Opening migrated nothing and reads every row as Go left it.
+    // Opening migrated nothing and reads every row as the fixture holds it.
     assert_same("tables", &go["tables"], &dump(&s).await);
     let meta = s.meta();
     assert!(meta.ready);
@@ -622,7 +623,7 @@ async fn go_file_reads_and_writes() {
         &json!(changes_of(&s, &steps).await),
     );
 
-    // Writing continues the Go changelog.
+    // Writing continues the fixture's changelog.
     let before = s.states().unwrap();
     let st = s
         .write(async |tx| {

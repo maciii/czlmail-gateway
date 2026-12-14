@@ -401,7 +401,7 @@ fn parse_setting(def: &SettingDef, raw: &Json) -> Result<Value, ()> {
     match def.kind {
         SettingKind::Bool => raw.as_bool().map(Value::Bool).ok_or(()),
         SettingKind::String => {
-            // JSON null decodes to "" in Go, as for any string.
+            // JSON null reads as "", as for any string.
             let s = match raw {
                 Json::Null => "",
                 Json::String(s) => s.trim(),
@@ -547,7 +547,7 @@ mod tests {
         let listed = sets.list();
         assert_eq!(listed[3].value, Value::String("********".into()));
 
-        // Stored the way Go stores them: JSON values, the secret sealed.
+        // Stored in the existing form: JSON values, the secret sealed.
         let stored: Vec<(String, String, Option<String>)> =
             sqlx::query_as(r#"SELECT "key", "value", updated_by FROM settings ORDER BY "key""#)
                 .fetch_all(&db)

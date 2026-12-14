@@ -14,8 +14,8 @@ use crate::model::{GoTime, User};
 /// Records when an admin confirmed the master key is backed up.
 pub const META_MASTER_KEY_BACKUP_CONFIRMED: &str = "master_key_backup_confirmed_at";
 
-/// Reported in the system page's `goVersion` field: the toolchain the gateway was
-/// built against.
+/// Reported in the system page's `goVersion` field (name kept for the admin API): the
+/// minimum Rust version the crate declares (`rust-version` in Cargo.toml).
 const RUNTIME_VERSION: &str = concat!("rust", env!("CARGO_PKG_RUST_VERSION"));
 
 /// Counts open EventSource connections of a user; "" counts all users.
@@ -234,7 +234,7 @@ fn dir_size(dir: &Path) -> u64 {
     n
 }
 
-/// Go's JSON form of `time.Time` in UTC: RFC 3339, fraction without trailing zeros.
+/// A UTC time as RFC 3339, fraction without trailing zeros.
 pub(crate) fn go_time_string(t: &DateTime<Utc>) -> String {
     let mut out = t.format("%Y-%m-%dT%H:%M:%S").to_string();
     let nanos = t.timestamp_subsec_nanos();

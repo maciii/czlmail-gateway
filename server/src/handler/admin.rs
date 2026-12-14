@@ -243,8 +243,8 @@ pub fn ok<T: Serialize>(v: T) -> Reply {
 #[derive(Debug, Serialize)]
 pub struct Empty {}
 
-/// Deserializes JSON `null` as the type's zero value, as Go does for non-pointer
-/// fields.
+/// Deserializes JSON `null` as the type's default value (`""`, `0`, `false`) instead of
+/// refusing it.
 pub fn null_default<'de, D, T>(d: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
@@ -306,7 +306,7 @@ impl Admin {
     }
 }
 
-/// An RFC 3339 timestamp in UTC with whole seconds, as Go's `time.RFC3339` writes it.
+/// An RFC 3339 timestamp in UTC with whole seconds (`2026-01-02T15:04:05Z`).
 pub fn rfc3339(t: &DateTime<Utc>) -> String {
     t.format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }

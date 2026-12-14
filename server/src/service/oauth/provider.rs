@@ -157,7 +157,7 @@ impl std::fmt::Display for RetrieveError {
     }
 }
 
-/// "403 Forbidden", like Go's `http.Response.Status`.
+/// The status line text, e.g. "403 Forbidden".
 pub(crate) fn status_line(status: u16) -> String {
     let reason = http::StatusCode::from_u16(status)
         .ok()

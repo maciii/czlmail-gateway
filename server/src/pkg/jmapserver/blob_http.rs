@@ -264,7 +264,7 @@ fn set_header(h: &mut HeaderMap, name: header::HeaderName, value: &str) {
     }
 }
 
-/// The first value of a query parameter, as Go's URL.Query().Get.
+/// The first value of a query parameter, decoded; "" when absent.
 pub(crate) fn query_get(query: Option<&str>, key: &str) -> String {
     query
         .and_then(|q| {
@@ -275,7 +275,7 @@ pub(crate) fn query_get(query: Option<&str>, key: &str) -> String {
         .unwrap_or_default()
 }
 
-// ---- http.ServeContent ----
+// ---- Conditional and range requests ----
 
 fn response(status: StatusCode, h: HeaderMap, body: Body) -> Response {
     let mut r = Response::new(body);
@@ -530,7 +530,7 @@ fn parse_range(s: &str, size: u64) -> Result<Vec<HttpRange>, RangeError> {
     Ok(ranges)
 }
 
-/// strconv.ParseInt(s, 10, 64): an optional sign, then digits.
+/// A base-10 i64: an optional sign, then digits.
 fn parse_i64(s: &str) -> Option<i64> {
     s.parse::<i64>().ok()
 }
@@ -580,7 +580,7 @@ fn segment_stream(
     })
 }
 
-/// http.ServeContent: conditional requests and Range support for a seekable body.
+/// Serves a seekable body with conditional requests and Range support.
 async fn serve_content(
     parts: &http::request::Parts,
     mut h: HeaderMap,

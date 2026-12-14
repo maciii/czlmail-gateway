@@ -88,7 +88,7 @@ fn identity_matching() {
     }
 }
 
-// Go's net/mail and textproto rules the header parser keeps.
+// The header and address parsing rules.
 #[test]
 fn header_parsing_rules() {
     // Groups, comments, quoted local parts and obsolete empty list entries.

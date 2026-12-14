@@ -576,7 +576,7 @@ impl UpstreamManager {
         let Some(m) = self.me.upgrade() else {
             return;
         };
-        // The upstreams that exist now, as Go reads them inside the callback: the
+        // The upstreams that exist now, read inside the callback: the
         // rows are read later on a task, and an upstream added meanwhile starts
         // with the new settings anyway; restarting it too would race its start.
         let known = lock(&self.state).known.clone();

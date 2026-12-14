@@ -1,4 +1,4 @@
-//! Port of pkg/gatewaytest/watch_long_test.go. Opt-in (GATEWAY_TEST_LONG=1): it
+//! End to end: the watcher after a long quiet spell. Opt-in (GATEWAY_TEST_LONG=1): it
 //! waits six minutes. Needs docker-compose.test.yml.
 
 use std::time::{Duration, Instant};

@@ -68,7 +68,7 @@ fn mask_value(v: &mut Value) {
     }
 }
 
-/// Writes `v` as Go's encoding/json does after decoding into `any`: object keys sorted,
+/// Writes `v` the way existing audit rows hold it: object keys sorted,
 /// every number a float64, and `<`, `>`, `&`, U+2028, U+2029 escaped in strings.
 fn write_go_json(v: &Value, out: &mut String) {
     match v {
@@ -87,7 +87,7 @@ fn write_go_json(v: &Value, out: &mut String) {
             out.push(']');
         }
         Value::Object(m) => {
-            // serde_json's map is ordered by key bytes, like Go's sorted map keys.
+            // serde_json's map is ordered by key bytes, so keys come out sorted.
             out.push('{');
             for (i, (k, x)) in m.iter().enumerate() {
                 if i > 0 {
@@ -116,7 +116,7 @@ fn write_go_string(s: &str, out: &mut String) {
     }
 }
 
-/// strconv.FormatFloat(f, 'f' or 'e', -1, 64) as encoding/json chooses between them.
+/// A float in shortest digits, in exponent form below 1e-6 and from 1e21 on.
 fn go_float(f: f64) -> String {
     let abs = f.abs();
     if abs != 0.0 && !(1e-6..1e21).contains(&abs) {

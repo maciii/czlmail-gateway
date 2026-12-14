@@ -1,9 +1,9 @@
-//! Rows of the gateway's SQLite databases, mapped column by column to the schema the Go
-//! gateway created. These are database rows, never serialized to clients.
+//! Rows of the gateway's SQLite databases, mapped column by column to the schema existing
+//! data directories hold. These are database rows, never serialized to clients.
 //!
-//! Columns without `NOT NULL` are `Option`: GORM writes the zero value (`""`, `0`,
-//! false, Go's zero time) for every field it inserts, but rows that existed before a
-//! column was added hold NULL there. Treat `None` like the zero value, as Go reads it.
+//! Columns without `NOT NULL` are `Option`: inserts write the zero value (`""`, `0`,
+//! false, the zero time) for every field, but rows that existed before a
+//! column was added hold NULL there. Treat `None` like the zero value.
 //!
 //! `gateway.sqlite` holds everything except the per-upstream index tables in
 //! [`mailindex`], which live in `data/upstreams/<accountId>.sqlite`.

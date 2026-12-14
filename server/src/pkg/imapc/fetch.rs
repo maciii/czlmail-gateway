@@ -422,7 +422,7 @@ fn parse_body(v: &Value, path: &str) -> Option<BodyPart> {
                 break;
             }
             n += 1;
-            // A child that is not a body is dropped, as Go keeps a nil part.
+            // A child that is not a body is dropped; it still takes its part number.
             if let Some(part) = parse_body(child, &child_path(path, n)) {
                 p.parts.push(part);
             }

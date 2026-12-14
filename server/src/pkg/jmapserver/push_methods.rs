@@ -60,7 +60,7 @@ const PUSH_PROPERTIES: &[&str] = &[
     "emailCount",
 ];
 
-/// Go's base64.RawURLEncoding: no padding, lenient about trailing bits.
+/// Base64url without padding, lenient about trailing bits.
 const RAW_URL: GeneralPurpose = GeneralPurpose::new(
     &base64::alphabet::URL_SAFE,
     GeneralPurposeConfig::new()
@@ -115,7 +115,7 @@ fn ttl_limit(now: DateTime<Utc>) -> DateTime<Utc> {
     now + chrono::Duration::from_std(MAX_PUSH_TTL).unwrap_or_else(|_| chrono::Duration::days(7))
 }
 
-/// A JSON string as Go decodes it into a string: null leaves it empty.
+/// A JSON string field: null reads as empty.
 fn go_string(v: &Value) -> Option<String> {
     match v {
         Value::Null => Some(String::new()),

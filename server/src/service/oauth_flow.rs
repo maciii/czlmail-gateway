@@ -37,7 +37,7 @@ pub trait UpstreamWriter: Send + Sync {
     /// Whose upstream a new one becomes: `owner` (a user public id) when `actor` is an
     /// admin and names one, else `actor`.
     fn owner<'a>(&'a self, actor: &'a User, owner: &'a str) -> BoxFuture<'a, Result<User, Error>>;
-    /// Validates the proxy and sets it on `row` (Go `Upstreams.apply` with only Proxy).
+    /// Validates the proxy and sets it on `row`.
     fn apply_proxy(&self, row: &mut Upstream, proxy: &ProxyInput) -> Result<(), Error>;
     /// Refuses hosts (the proxy's included) in private networks unless allowed.
     fn check_hosts<'a>(&'a self, row: &'a Upstream) -> BoxFuture<'a, Result<(), Error>>;

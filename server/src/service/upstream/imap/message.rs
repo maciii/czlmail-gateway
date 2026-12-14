@@ -33,7 +33,7 @@ pub(super) fn header_text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// Go's mime.WordDecoder.DecodeHeader: words that do not decode are kept as
+/// Decodes RFC 2047 encoded words: words that do not decode are kept as
 /// they are; an unknown charset fails the whole header (`None`).
 fn decode_words(header: &str) -> Option<String> {
     let mut out = String::with_capacity(header.len());
@@ -214,7 +214,7 @@ fn references_header(m: &imapc::Message) -> Vec<String> {
     Vec::new()
 }
 
-/// RFC 5322 dates as net/mail reads them: optional weekday, obsolete zones, a
+/// RFC 5322 dates, leniently: optional weekday, obsolete zones, a
 /// trailing comment.
 pub(super) fn parse_date(s: &str) -> Option<DateTime<Utc>> {
     let mut s = s.trim();
@@ -334,7 +334,7 @@ pub(super) fn preview_part(p: &imapc::BodyPart) -> Option<&imapc::BodyPart> {
     plain.or(html)
 }
 
-/// Decodes base64 the way Go's decoder does on truncated input: whatever
+/// Decodes base64 leniently on truncated input: whatever
 /// complete groups precede an error.
 const LENIENT: GeneralPurpose = GeneralPurpose::new(
     &base64::alphabet::STANDARD,

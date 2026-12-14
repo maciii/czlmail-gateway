@@ -398,7 +398,7 @@ impl Reader<'_, '_, '_> {
     }
 }
 
-/// Parses a decimal number the way Go's `strconv.ParseUint` does: digits only.
+/// Parses a decimal number: digits only.
 pub(crate) fn parse_u64(s: &[u8]) -> Option<u64> {
     if s.is_empty() || !s.iter().all(u8::is_ascii_digit) {
         return None;

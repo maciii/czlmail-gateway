@@ -1,8 +1,8 @@
 //! A data directory written by the Go gateway keeps working: the owner signs in, the
-//! Go session cookie and app password still authenticate, and the OAuth client secret,
+//! stored session cookie and app password still authenticate, and the OAuth client secret,
 //! upstream token and push subscription open with the same master key.
 //!
-//! `testdata/go_accounts.sqlite` was written by the Go service code (setup link, a
+//! `testdata/go_accounts.sqlite` was written by the former Go implementation (setup link, a
 //! session, an app password used once, a Google app, a Gmail upstream with a token,
 //! a push subscription) with master key 32 × 0x07.
 
@@ -197,7 +197,7 @@ async fn go_oauth_app_and_token_open() {
     let db = open_fixture(dir.path()).await;
     let ring = Arc::new(load_keyring(&db, &MASTER_KEY).await.unwrap());
     let server = oauthtest::Server::start().await;
-    // The stand-in accepts only the client secret Go sealed.
+    // The stand-in accepts only the client secret sealed in the fixture.
     server.set_client("cid.apps.example.com", "google-client-secret");
     let token_at = DateTime::parse_from_rfc3339("2026-12-15T10:00:00Z")
         .unwrap()
@@ -224,14 +224,14 @@ async fn go_oauth_app_and_token_open() {
     assert_eq!(google.secret_state, oauth::SecretState::Ok);
 
     let hc = oauthtest::http_client();
-    // The Go token is still fresh at its issue time.
+    // The fixture's token is still fresh at its issue time.
     assert_eq!(o.access_token(ACCOUNT, &hc).await.unwrap(), "at-1");
     assert_eq!(
         o.token_owner(ACCOUNT).await,
         "oid= tid= email=user@example.com preferred_username="
     );
 
-    // Expired: refreshed with the Go refresh token and client secret.
+    // Expired: refreshed with the fixture's refresh token and client secret.
     let o2 = OAuth::new(
         db.clone(),
         Arc::new(load_keyring(&db, &MASTER_KEY).await.unwrap()),

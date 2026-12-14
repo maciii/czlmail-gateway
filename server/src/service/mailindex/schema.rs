@@ -1,5 +1,5 @@
-//! The index file's tables, written exactly as the Go gateway's GORM
-//! AutoMigrate writes them, so either binary opens a file the other created.
+//! The index file's tables, written exactly as earlier versions (the Go gateway's GORM
+//! AutoMigrate) wrote them, so existing index files open unchanged.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -277,8 +277,8 @@ pub fn upstream_path(data_dir: &Path, account_id: &str) -> Result<PathBuf, Error
         .join(format!("{account_id}.sqlite")))
 }
 
-/// Opens (and creates) one upstream's database with the pragmas the Go
-/// gateway uses. Writers start their transactions with BEGIN IMMEDIATE.
+/// Opens (and creates) one upstream's database with the gateway's
+/// pragmas. Writers start their transactions with BEGIN IMMEDIATE.
 pub(crate) async fn open_upstream(path: &Path) -> Result<SqlitePool, Error> {
     if let Some(dir) = path.parent() {
         create_private_dir(dir).await.map_err(Error::CreateDir)?;

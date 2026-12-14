@@ -1,5 +1,6 @@
-//! The Rust gateway must open a data directory the Go gateway wrote, and create the same
-//! schema on a fresh one. Fixtures in testdata/ were written by the Go code:
+//! The gateway opens a data directory the Go gateway wrote, and creates the same
+//! schema on a fresh one. Fixtures in testdata/ were written by the former Go
+//! implementation (do not regenerate):
 //! `go_schema.txt` is sqlite_master after `database.Open`, `go_gateway.sqlite` a
 //! database with one row per table.
 
@@ -44,7 +45,7 @@ fn t1() -> GoTime {
 fn t2() -> GoTime {
     GoTime(Utc.with_ymd_and_hms(2026, 12, 15, 10, 11, 12).unwrap())
 }
-// Go wrote this one with a +08:00 offset; it is the same instant.
+// Stored with a +08:00 offset; it is the same instant.
 fn t3() -> GoTime {
     GoTime(
         Utc.with_ymd_and_hms(2026, 12, 15, 10, 11, 12).unwrap()
@@ -57,7 +58,7 @@ async fn fresh_schema_matches_go() {
     let dir = tempfile::tempdir().unwrap();
     let db = database::open(dir.path()).await.unwrap();
     assert_eq!(schema(&db).await, GO_SCHEMA.replace("\r\n", "\n"));
-    // AUTOINCREMENT tables need sqlite_sequence, as in the Go file.
+    // AUTOINCREMENT tables need sqlite_sequence, as in the fixture.
     let seq: i64 =
         sqlx::query_scalar("SELECT count(*) FROM sqlite_master WHERE name = 'sqlite_sequence'")
             .fetch_one(&db)
@@ -178,7 +179,7 @@ async fn reads_go_rows() {
 
 #[tokio::test]
 async fn time_encoding_matches_go() {
-    // Text exactly as the Go driver stored these instants.
+    // Text exactly as the fixture stores these instants.
     assert_eq!(t1().to_string(), "2026-12-15 10:11:12.123456789+00:00");
     assert_eq!(t2().to_string(), "2026-12-15 10:11:12+00:00");
     assert_eq!(GoTime::zero().to_string(), "0001-01-01 00:00:00+00:00");
@@ -197,7 +198,7 @@ async fn time_encoding_matches_go() {
         .await
         .unwrap();
     assert_eq!(raw, t1().to_string());
-    // Bound values compare as text against Go-written ones.
+    // Bound values compare as text against stored ones.
     let n: i64 =
         sqlx::query_scalar("SELECT count(*) FROM users WHERE created_at = ? AND updated_at < ?")
             .bind(t1())
@@ -262,7 +263,7 @@ async fn opens_go_secrets() {
         .unwrap();
     assert_eq!(plain, b"imap-pass");
 
-    // rotate-key over Go data: every sealed value moves to the new key.
+    // rotate-key over the fixture's data: every sealed value moves to the new key.
     let n = masterkey::rotate_master_key(&db, &[7; 32], &[8; 32])
         .await
         .unwrap();

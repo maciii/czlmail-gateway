@@ -442,7 +442,7 @@ pub fn query_of(u: &url::Url) -> HashMap<String, String> {
 }
 
 /// An HTTP client; `timeout` None for streams. Following redirects keeps Basic
-/// credentials on the same host, as Go's client does.
+/// credentials on the same host.
 pub(crate) fn http_client(timeout: Option<Duration>, follow: bool) -> reqwest::Client {
     initapp::install_crypto_provider();
     let policy = if follow {

@@ -90,9 +90,9 @@ pub struct Address {
     pub email: String,
 }
 
-/// Marshals v for a JSON column; nil (None) becomes "[]". The text is the
-/// same as Go's encoding/json writes (HTML characters escaped), so columns
-/// compare equal whichever binary wrote them.
+/// Marshals v for a JSON column; None becomes "[]". The text is the
+/// same as earlier versions wrote (HTML characters escaped), so columns
+/// compare equal with existing rows.
 pub fn encode_json<T: Serialize + ?Sized>(v: &T) -> String {
     match serde_json::to_string(v) {
         Ok(s) if s != "null" => go_escape(&s),
@@ -100,7 +100,7 @@ pub fn encode_json<T: Serialize + ?Sized>(v: &T) -> String {
     }
 }
 
-/// Go's encoding/json escapes <, >, & and the JS line separators inside
+/// The stored form escapes <, >, & and the JS line separators inside
 /// strings; serde_json does not. Outside strings none of them can occur.
 fn go_escape(s: &str) -> String {
     if !s.contains(['<', '>', '&', '\u{2028}', '\u{2029}']) {
@@ -136,7 +136,7 @@ pub fn decode_strings(s: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The zero time.Time of Go (0001-01-01 UTC): what an unset time column holds.
+/// The zero time (0001-01-01 UTC): what an unset time column holds.
 pub fn zero_time() -> DateTime<Utc> {
     NaiveDate::from_ymd_opt(1, 1, 1)
         .and_then(|d| d.and_hms_opt(0, 0, 0))
@@ -144,7 +144,7 @@ pub fn zero_time() -> DateTime<Utc> {
         .unwrap_or(DateTime::<Utc>::MIN_UTC)
 }
 
-/// Formats a time the way the Go SQLite driver stores it
+/// Formats a time in the stored form (the Go-era SQLite driver's)
 /// ("2006-01-02 15:04:05.999999999-07:00"). Time columns are compared as text
 /// (deleted_at, created_at, received_at), so every writer must use this form.
 pub(crate) fn format_time(t: &DateTime<Utc>) -> String {
@@ -159,7 +159,7 @@ pub(crate) fn format_time(t: &DateTime<Utc>) -> String {
     s
 }
 
-/// Parses a stored time column (the Go driver's form, RFC 3339, or a bare
+/// Parses a stored time column (the stored form, RFC 3339, or a bare
 /// "YYYY-MM-DD HH:MM:SS" taken as UTC).
 pub(crate) fn parse_time(s: &str) -> Option<DateTime<Utc>> {
     if let Ok(t) = DateTime::parse_from_rfc3339(s) {

@@ -1,4 +1,4 @@
-//! Port of pkg/gatewaytest/move_stress_test.go: external moves keep the Email id.
+//! End to end: external moves keep the Email id.
 //! Needs docker-compose.test.yml.
 
 use std::time::{Duration, Instant};

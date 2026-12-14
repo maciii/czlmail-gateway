@@ -1,5 +1,5 @@
 //! The little of RFC 5322 the fake needs: a message's header fields (folded
-//! lines joined) and address lists, read the way Go's net/mail reads them.
+//! lines joined) and address lists.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -317,7 +317,7 @@ enum Decoded {
     BadCharset,
 }
 
-/// Decodes one RFC 2047 encoded word in the charsets Go knows natively.
+/// Decodes one RFC 2047 encoded word in UTF-8, US-ASCII or ISO-8859-1.
 fn decode_word(w: &str) -> Decoded {
     let Some(inner) = w.strip_prefix("=?").and_then(|w| w.strip_suffix("?=")) else {
         return Decoded::NotEncoded;

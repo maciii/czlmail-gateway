@@ -784,7 +784,7 @@ pub(super) fn label_list(m: &Msg) -> String {
         .join(" ")
 }
 
-/// Splits at the first space, like Go's strings.Cut.
+/// Splits at the first space.
 fn cut(s: &[u8]) -> (&[u8], &[u8]) {
     match s.iter().position(|&b| b == b' ') {
         Some(i) => (
@@ -810,7 +810,7 @@ fn parse_xoauth2(s: &str) -> (&str, &str) {
 
 /// Parses an APPEND date-time ("02-Jan-2006 15:04:05 -0700").
 fn parse_internal_date(s: &str) -> Option<DateTime<chrono::FixedOffset>> {
-    // The day has two digits, as Go's layout requires.
+    // The day has two digits.
     if s.as_bytes().get(2) != Some(&b'-') {
         return None;
     }

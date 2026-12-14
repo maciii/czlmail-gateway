@@ -70,12 +70,12 @@ pub enum Error {
 }
 
 impl Error {
-    /// Reports [`Error::PrivateAddress`] (Go `errors.Is(err, ErrPrivateAddress)`).
+    /// Reports whether this is [`Error::PrivateAddress`].
     pub fn is_private_address(&self) -> bool {
         matches!(self, Self::PrivateAddress(_))
     }
 
-    /// Reports a proxy failure (Go `errors.As(err, &*ProxyError)`).
+    /// Reports whether this is a proxy failure.
     pub fn is_proxy(&self) -> bool {
         matches!(self, Self::Proxy(_))
     }
@@ -144,7 +144,7 @@ pub struct Dialer {
     timeout: Duration,
 }
 
-/// Returns a dialer for `opts` (Go `netx.New`).
+/// Returns a dialer for `opts`.
 pub fn new(opts: Options) -> Dialer {
     Dialer::new(opts)
 }
@@ -285,7 +285,7 @@ impl Direct {
     }
 }
 
-/// Go's dialer turns on TCP keep-alive (30 s) and TCP_NODELAY.
+/// Turns on TCP keep-alive (30 s) and TCP_NODELAY.
 fn tune(stream: &TcpStream) {
     let _ = stream.set_nodelay(true);
     let keepalive = socket2::TcpKeepalive::new()
@@ -414,7 +414,7 @@ pub async fn check_host(host: &str) -> Result<(), Error> {
     d.resolve(&join_host_port(host, "0")).await.map(|_| ())
 }
 
-/// Splits `host:port` or `[v6]:port` like Go's `net.SplitHostPort`.
+/// Splits `host:port` or `[v6]:port` into host and port.
 pub fn split_host_port(addr: &str) -> Result<(String, String), Error> {
     let bad = || Error::InvalidAddress(addr.to_owned());
     if let Some(rest) = addr.strip_prefix('[') {
@@ -432,7 +432,7 @@ pub fn split_host_port(addr: &str) -> Result<(String, String), Error> {
     Ok((host.to_owned(), port.to_owned()))
 }
 
-/// Joins host and port, bracketing IPv6 literals, like Go's `net.JoinHostPort`.
+/// Joins host and port, bracketing IPv6 literals.
 pub fn join_host_port(host: &str, port: &str) -> String {
     if host.contains(':') {
         format!("[{host}]:{port}")

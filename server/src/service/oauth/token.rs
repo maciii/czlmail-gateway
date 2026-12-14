@@ -12,7 +12,7 @@ const MAX_TOKEN_BODY: usize = 1 << 20;
 const MAX_REVOKE_BODY: usize = 4096;
 
 /// What the gateway stores (sealed) for an OAuth upstream. The JSON shape is
-/// shared with the Go gateway.
+/// the one existing databases hold.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Token {
     #[serde(rename = "accessToken", default)]
@@ -47,12 +47,12 @@ impl Default for Token {
     }
 }
 
-/// Go's zero `time.Time`, 0001-01-01T00:00:00Z.
+/// The zero time, 0001-01-01T00:00:00Z.
 pub(crate) fn go_zero_time() -> DateTime<Utc> {
     DateTime::from_timestamp(-62_135_596_800, 0).unwrap_or(DateTime::<Utc>::MIN_UTC)
 }
 
-/// Go's JSON encoding of `time.Time`: RFC 3339 with nanoseconds, trailing
+/// Times as stored tokens hold them: RFC 3339 with nanoseconds, trailing
 /// zeros trimmed.
 mod go_time {
     use chrono::{DateTime, Utc};
@@ -164,7 +164,7 @@ pub struct Client {
 /// Returns a PKCE code verifier: 32 random octets, base64url.
 pub fn new_verifier() -> String {
     let mut data = [0u8; 32];
-    // The OS random source failing leaves no way to make a secret; Go panics too.
+    // The OS random source failing leaves no way to make a secret.
     #[allow(clippy::expect_used)]
     getrandom::fill(&mut data).expect("random source");
     URL_SAFE_NO_PAD.encode(data)
@@ -375,7 +375,7 @@ struct TokenJson {
 }
 
 /// expires_in as a number or a numeric string (at least PayPal sends one),
-/// capped like Go's int32.
+/// capped at `i32::MAX`.
 fn expires_in(v: &Option<serde_json::Value>) -> Result<i64, String> {
     let n = match v {
         None | Some(serde_json::Value::Null) => return Ok(0),
@@ -387,7 +387,7 @@ fn expires_in(v: &Option<serde_json::Value>) -> Result<i64, String> {
         .ok_or_else(|| "expires_in: not an integer".to_string())
 }
 
-/// Reads a token endpoint answer the way golang.org/x/oauth2 does: a form or
+/// Reads a token endpoint answer: a form or
 /// text/plain body as a query string, anything else as JSON; an error status
 /// or an `error` field is a [`RetrieveError`].
 fn parse_answer(status: u16, content_type: &str, body: Vec<u8>) -> Result<Answer, Error> {
@@ -498,7 +498,7 @@ pub(crate) async fn read_limited(
     Ok(out)
 }
 
-/// Form values encoded like Go's `url.Values.Encode`: sorted by key, one
+/// Form values, encoded sorted by key, one
 /// value per key here.
 #[derive(Default)]
 pub(crate) struct Values(std::collections::BTreeMap<String, String>);
@@ -522,12 +522,12 @@ impl Values {
     }
 }
 
-/// Go's `url.QueryEscape`.
+/// Escapes a query component (space as `+`).
 pub(crate) fn query_escape(s: &str) -> String {
     escape(s, b"-_.~", true)
 }
 
-/// Go's `url.PathEscape`.
+/// Escapes a path segment.
 pub(crate) fn path_escape(s: &str) -> String {
     escape(s, b"-_.~$&+:=@", false)
 }
@@ -569,7 +569,7 @@ mod tests {
             s,
             r#"{"accessToken":"at","refreshToken":"rt","expiry":"2026-11-18T11:06:40.12Z","account":{"oid":"o","preferredUsername":"me@example.com"}}"#
         );
-        // As Go writes it, with an offset and a scope.
+        // As earlier versions stored it, with an offset and a scope.
         let back: Token = serde_json::from_str(
             r#"{"accessToken":"at","refreshToken":"rt","expiry":"2026-11-18T12:06:40.12+01:00","scope":"s"}"#,
         )

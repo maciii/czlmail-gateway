@@ -1,4 +1,4 @@
-//! RFC 5322 address lists, parsed with the rules of Go's net/mail: the same
+//! RFC 5322 address lists, parsed with the rules earlier versions used: the same
 //! input is accepted or refused, and the same addr-spec comes out. Display
 //! names are consumed but not returned; sending only needs the addresses.
 
@@ -8,7 +8,7 @@ pub(super) struct Invalid;
 
 type Result<T> = std::result::Result<T, Invalid>;
 
-/// Parses a single address (Go `mail.ParseAddress`) and returns its addr-spec.
+/// Parses a single address and returns its addr-spec.
 pub(super) fn parse_address(s: &str) -> Result<String> {
     let mut p = Parser { s: s.as_bytes() };
     let addrs = p.parse_address(true)?;
@@ -21,7 +21,7 @@ pub(super) fn parse_address(s: &str) -> Result<String> {
     }
 }
 
-/// Parses an address list (Go `mail.AddressParser.ParseList`).
+/// Parses an address list.
 pub(super) fn parse_list(s: &[u8]) -> Result<Vec<String>> {
     let mut p = Parser { s };
     let mut list = Vec::new();
@@ -57,7 +57,7 @@ enum Rune {
     Char(char, usize),
 }
 
-/// Decodes the first UTF-8 character, like Go's utf8.DecodeRune.
+/// Decodes the first UTF-8 character; invalid bytes are [`Rune::Bad`].
 fn rune(s: &[u8]) -> Rune {
     if s.is_empty() {
         return Rune::End;

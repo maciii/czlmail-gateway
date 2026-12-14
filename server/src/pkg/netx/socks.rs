@@ -1,5 +1,5 @@
 //! SOCKS5 CONNECT (RFC 1928) with optional username/password (RFC 1929), the
-//! subset `golang.org/x/net/proxy` speaks.
+//! subset upstream proxies need.
 
 use std::net::IpAddr;
 

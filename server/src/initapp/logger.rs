@@ -1,4 +1,4 @@
-//! JSON log lines like Go's slog JSON handler: `time`, `level`, `msg`, then the fields of
+//! JSON log lines, one object per line: `time`, `level`, `msg`, then the fields of
 //! the enclosing spans (such as `trace_id`) and of the event.
 
 use std::fmt::Write as _;
@@ -40,7 +40,7 @@ pub fn init_test() {
         .try_init();
 }
 
-/// Reads a slog level name ("debug", "INFO", "warn+2"); `None` if it is not one.
+/// Reads a level name ("debug", "INFO", "warn+2"); `None` if it is not one.
 fn parse_level(v: &str) -> Option<LevelFilter> {
     let v = v.trim();
     let (name, offset) = match v.find(['+', '-']) {
@@ -54,7 +54,7 @@ fn parse_level(v: &str) -> Option<LevelFilter> {
         "error" => 8,
         _ => return None,
     };
-    // slog logs events at or above the level: debug -4, info 0, warn 4, error 8.
+    // Events at or above the level are logged: debug -4, info 0, warn 4, error 8.
     Some(match base + offset {
         ..=-4 => LevelFilter::DEBUG,
         -3..=0 => LevelFilter::INFO,

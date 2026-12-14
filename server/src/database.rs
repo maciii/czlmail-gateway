@@ -22,9 +22,9 @@ pub const MAIN_FILE: &str = "gateway.sqlite";
 /// connections than this would only queue on the write lock.
 const MAX_CONNECTIONS: u32 = 16;
 
-/// The schema of gateway.sqlite. The baseline is exactly what the Go gateway's GORM
-/// AutoMigrate creates, written with `IF NOT EXISTS`, so it is a no-op on a Go-created
-/// database.
+/// The schema of gateway.sqlite. The baseline is exactly what earlier versions (the Go
+/// gateway's GORM AutoMigrate) created, written with `IF NOT EXISTS`, so it is a no-op on
+/// an existing database.
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 #[derive(Debug, thiserror::Error)]
@@ -90,7 +90,7 @@ pub async fn open_file(path: &Path) -> Result<SqlitePool, Error> {
         .busy_timeout(Duration::from_millis(5000))
         .foreign_keys(true)
         .synchronous(SqliteSynchronous::Normal)
-        // Queries are not logged, as with the Go gateway; failures surface as errors.
+        // Queries are not logged; failures surface as errors.
         .disable_statement_logging();
     SqlitePoolOptions::new()
         .max_connections(MAX_CONNECTIONS)
