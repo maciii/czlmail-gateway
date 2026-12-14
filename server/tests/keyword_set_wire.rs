@@ -7,7 +7,7 @@ mod keyword_tx;
 use czlmail_gateway::protocol::keyword_update::{
     KeywordMethodError, KeywordObjectError, KeywordWorkerError,
 };
-use czlmail_gateway::protocol::keyword_writer::{KeywordBackend, KeywordWriter, Located, Placement, StoreMode};
+use czlmail_gateway::protocol::keyword_writer::{KeywordBackend, KeywordRecoveryBackend, KeywordWriter, Located, ObservedKeywords, Placement, RepairCommit, StoreMode};
 use http::{Request, StatusCode};
 use keyword_fixture_application::FixtureApplication;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -188,6 +188,10 @@ impl Fixture<'_> {
         let mut port = FixtureKeywordPort {
             db: self.open(true).map_err(failure)?,
             calls: &self.worker_calls,
+            readback: None,
+            fail_remove: false,
+            repairs_scheduled: 0,
+            store_modes: Vec::new(),
         };
         let update =
             self.writer.update(&mut port, id, property.as_str(), patch).map_err(|e| match e {
@@ -244,21 +248,25 @@ fn state(db: &Connection, column: &str) -> rusqlite::Result<String> {
 struct FixtureKeywordPort<'a> {
     db: Connection,
     calls: &'a Cell<usize>,
+    readback: Option<ObservedKeywords>,
+    fail_remove: bool,
+    repairs_scheduled: usize,
+    store_modes: Vec<StoreMode>,
 }
 impl FixtureKeywordPort<'_> {
-    fn record(&self, message: &str) -> Result<Option<(u32, BTreeSet<String>)>, KeywordWorkerError> {
-        let row: Option<(u32, String)> = self.db.query_row(
-            "SELECT m.uid,e.keywords FROM emails e JOIN memberships m ON e.id=m.email_id JOIN mailboxes b ON b.id=m.mailbox_id
+    fn record(&self, message: &str) -> Result<Option<(u32, u32, BTreeSet<String>)>, KeywordWorkerError> {
+        let row: Option<(u32, u32, String)> = self.db.query_row(
+            "SELECT m.uid,coalesce(nullif(b.uid_validity,0),1),e.keywords FROM emails e JOIN memberships m ON e.id=m.email_id JOIN mailboxes b ON b.id=m.mailbox_id
              WHERE e.id=? AND e.orphaned_from='' AND m.mailbox_id='m1' AND b.hidden=0",
-            [message], |r| Ok((r.get(0)?,r.get(1)?)),
+            [message], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
         ).optional().map_err(|_|KeywordWorkerError::Storage)?;
-        Ok(row.map(|(uid, raw)| {
+        Ok(row.map(|(uid, epoch, raw)| {
             let words = serde_json::from_str::<std::collections::BTreeMap<String, bool>>(&raw)
                 .unwrap_or_default()
                 .into_iter()
                 .filter_map(|(key, on)| on.then_some(key))
                 .collect();
-            (uid, words)
+            (uid, epoch, words)
         }))
     }
 }
@@ -270,26 +278,30 @@ impl KeywordBackend for FixtureKeywordPort<'_> {
         Ok(())
     }
     fn locate(&mut self, message: &str) -> Result<Option<Located>, KeywordWorkerError> {
-        // A synthetic fixed epoch; this double never selects a real folder.
-        self.record(message).map(|r| r.map(|(uid, keywords)| Located {
-            placement: Placement { mailbox: "m1".into(), uid, uid_validity: 1 },
+        // The zero-epoch fallback is only for the original happy-path double.
+        self.record(message).map(|r| r.map(|(uid, epoch, keywords)| Located {
+            placement: Placement { mailbox: "m1".into(), uid, uid_validity: epoch },
             keywords,
         }))
     }
     fn select(&mut self, target: &Placement) -> Result<(), KeywordWorkerError> {
         assert_eq!(target.mailbox, "m1");
-        assert_eq!(target.uid_validity, 1);
+        assert_ne!(target.uid_validity, 0);
         self.calls.set(self.calls.get() + 1);
         Ok(())
     }
     fn store(
         &mut self,
         target: &Placement,
-        _mode: StoreMode,
+        mode: StoreMode,
         flags: &[String],
         fetched: &mut dyn FnMut(u32, u64),
     ) -> Result<(), KeywordWorkerError> {
         assert!(!flags.is_empty());
+        self.store_modes.push(mode);
+        if self.fail_remove && mode == StoreMode::Remove {
+            return Err(KeywordWorkerError::Unavailable);
+        }
         // Like the Go double, this provider supplies no matching MODSEQ.
         fetched(target.uid.wrapping_add(1), 9000);
         Ok(())
@@ -301,7 +313,7 @@ impl KeywordBackend for FixtureKeywordPort<'_> {
         keywords: &BTreeSet<String>,
         modseq: u64,
     ) -> Result<(), KeywordWorkerError> {
-        let (uid, _) = self.record(message)?.ok_or(KeywordWorkerError::Missing)?;
+        let (uid, _, _) = self.record(message)?.ok_or(KeywordWorkerError::Missing)?;
         assert_eq!(uid, target.uid);
         assert_eq!(modseq, 0);
         let next = keywords.iter().map(String::as_str).collect();
@@ -310,9 +322,38 @@ impl KeywordBackend for FixtureKeywordPort<'_> {
         Ok(())
     }
     fn reconcile(&mut self, _: &Placement) {
-        panic!("unexpected ambiguous write in the successful synthetic sequence");
+        self.repairs_scheduled += 1;
     }
 }
+
+impl KeywordRecoveryBackend for FixtureKeywordPort<'_> {
+    fn observe(&mut self, _: &Placement) -> Result<ObservedKeywords, KeywordWorkerError> {
+        let readback = self.readback.as_ref().ok_or(KeywordWorkerError::Unavailable)?;
+        Ok(ObservedKeywords {
+            placement: readback.placement.clone(),
+            keywords: readback.keywords.clone(),
+            modseq: readback.modseq,
+        })
+    }
+
+    fn commit_observed(
+        &mut self,
+        message: &str,
+        observation: &ObservedKeywords,
+    ) -> Result<RepairCommit, KeywordWorkerError> {
+        let p = &observation.placement;
+        let epoch = std::num::NonZeroU32::new(p.uid_validity).ok_or(KeywordWorkerError::Storage)?;
+        let words = observation.keywords.iter().map(String::as_str).collect();
+        let committed = keyword_tx::commit_observed_keywords(
+            &mut self.db, message, &p.mailbox, p.uid, epoch, &words, observation.modseq,
+        ).map_err(|_| KeywordWorkerError::Storage)?;
+        Ok(match committed {
+            keyword_tx::ObservationCommit::Applied(_) => RepairCommit::Current,
+            keyword_tx::ObservationCommit::Obsolete => RepairCommit::Obsolete,
+        })
+    }
+}
+
 
 #[test]
 fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
@@ -377,6 +418,63 @@ fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
     expect_view(app.email_view(), &resumed);
     assert_eq!(fs::read(&fixture.catalog).unwrap(), main_db);
     drop(app);
+    assert_eq!(read(), "subject-closed");
+    // Go has closed the detached copy but waits on stdin to preserve the scratch root.
+    // Use the real Go-created table/rows for the SQLite repair, but the
+    // ambiguous provider response itself is a synthetic double.
+    let db = fixture.open(true).unwrap();
+    assert_eq!(
+        db.execute("UPDATE mailboxes SET uid_validity=19 WHERE id='m1'", []).unwrap(), 1
+    );
+    let raw_seq: u64 = db.query_row(
+        "SELECT mod_seq FROM memberships WHERE email_id='e1' AND mailbox_id='m1'",
+        [], |row| row.get(0)
+    ).unwrap();
+    let seq = std::num::NonZeroU64::new(raw_seq.checked_add(1).unwrap()).unwrap();
+    let mut port = FixtureKeywordPort {
+        db,
+        calls: &fixture.worker_calls,
+        readback: None,
+        fail_remove: true,
+        repairs_scheduled: 0,
+            store_modes: Vec::new(),
+    };
+    let row = port.locate("e1").unwrap().unwrap();
+    let mut observed = row.keywords;
+    assert!(observed.contains("$seen"));
+    assert!(observed.insert("repair"));
+    port.readback = Some(ObservedKeywords {
+        placement: Placement { uid_validity: 20, ..row.placement },
+        keywords: observed.clone(),
+        modseq: seq,
+    });
+    let patch = json!({"keywords": {"repair": true}});
+    let patch = patch.as_object().unwrap();
+    assert_eq!(
+        fixture.writer.update(&mut port, "e1", None, patch),
+        Err(KeywordMethodError::Worker(KeywordWorkerError::Unavailable))
+    );
+    assert_eq!(fixture.snapshot(), resumed);
+    assert_eq!(port.repairs_scheduled, 1);
+    assert_eq!(fixture.writer.repair(&mut port), Err(KeywordWorkerError::Unavailable));
+    assert_eq!(fixture.snapshot(), resumed);
+    assert_eq!(
+        fixture.writer.update(&mut port, "e1", None, patch),
+        Err(KeywordMethodError::Worker(KeywordWorkerError::Unavailable))
+    );
+    port.readback.as_mut().unwrap().placement.uid_validity = 19;
+    assert_eq!(fixture.writer.repair(&mut port), Ok(true));
+    assert_eq!(fixture.writer.repair(&mut port), Ok(false));
+    assert_eq!(fixture.worker_calls.get(), 5);
+    assert_eq!(port.store_modes, [StoreMode::Add, StoreMode::Remove]);
+    let view = FixtureApplication::new(&fixture).email_view();
+    let expected: std::collections::BTreeMap<_, _> =
+        observed.iter().map(|word| (word, true)).collect();
+    assert_eq!(view["list"][0]["keywords"], json!(expected));
+    assert_eq!(view["state"], fixture.snapshot()["states"]["Email"]);
+    assert_ne!(view["state"], resumed["states"]["Email"]);
+    assert_eq!(fs::read(&fixture.catalog).unwrap(), main_db);
+    drop(port);
     drop(input);
     assert!(go.wait().unwrap().success());
 }

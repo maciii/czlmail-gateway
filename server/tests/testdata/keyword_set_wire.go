@@ -137,5 +137,6 @@ func keywordSetWire(root string) {
 	}
 	check(out.Encode(keywordState(idx)))
 	check(idx.Close())
+	check(out.Encode("subject-closed"))
 	in.Scan()
 }

@@ -9,6 +9,8 @@ use std::time::Duration;
 #[cfg(feature = "offline-protocol")]
 pub(crate) mod email_query;
 #[cfg(feature = "offline-protocol")]
+mod keyword_tx;
+#[cfg(feature = "offline-protocol")]
 pub(crate) mod mailbox;
 #[cfg(feature = "offline-protocol")]
 pub(crate) mod metadata;

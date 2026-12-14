@@ -1,5 +1,5 @@
-//! Single SetKeywords transaction port. Compiled only by the offline differential
-//! test, not exported by the library. No account lookup, file open or provider.
+//! Keyword transaction support for an already-owned SQLite connection.
+//! No account lookup, file open, active write route or provider.
 use rusqlite::{Connection, OptionalExtension, Result, Transaction, TransactionBehavior, params};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -14,12 +14,24 @@ pub(super) fn set_keywords(
     modseq: u64,
 ) -> Result<Option<States>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let states = set_keywords_in(&tx, mailbox, uid, keywords, modseq)?;
+    tx.commit()?;
+    Ok(states)
+}
+
+fn set_keywords_in(
+    tx: &Transaction<'_>,
+    mailbox: &str,
+    uid: u32,
+    keywords: &BTreeSet<&str>,
+    modseq: u64,
+) -> Result<Option<States>> {
     let (generation, mut seq, ready): (i64, i64, bool) = tx.query_row(
         "SELECT generation,seq,ready FROM index_meta WHERE id=1",
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    let changes = apply(&tx, mailbox, uid, keywords, modseq)?;
+    let changes = apply(tx, mailbox, uid, keywords, modseq)?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| rusqlite::Error::InvalidQuery)?;
@@ -61,9 +73,75 @@ pub(super) fn set_keywords(
     {
         return Err(rusqlite::Error::QueryReturnedNoRows);
     }
-    tx.commit()?;
     Ok((!states.is_empty()).then_some(states))
 }
+
+/// Conditional commit for a fresh upstream observation, using an already-owned
+/// write connection for one account. This module never opens a database.
+/// Neither stale observations nor ambiguous placements change the database.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ObservationCommit {
+    Applied(Option<States>),
+    Obsolete,
+}
+
+pub(super) fn commit_observed_keywords(
+    db: &mut Connection,
+    expected_email: &str,
+    mailbox: &str,
+    uid: u32,
+    uid_validity: std::num::NonZeroU32,
+    keywords: &BTreeSet<&str>,
+    modseq: std::num::NonZeroU64,
+) -> Result<ObservationCommit> {
+    if expected_email.is_empty() || mailbox.is_empty() || uid == 0 {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let ready: bool = tx.query_row("SELECT ready FROM index_meta WHERE id=1", [], |r| r.get(0))?;
+    if !ready {
+        return Ok(ObservationCommit::Obsolete);
+    }
+    // All of the membership epoch, id and sequence checks use the same
+    // immediate transaction as keyword/count/changelog updates. Virtual
+    // label memberships do not count as a physical placement.
+    let bindings = {
+        let mut q = tx.prepare(
+            "SELECT m.mailbox_id,m.uid,b.uid_validity,m.mod_seq,e.keywords
+             FROM memberships m JOIN mailboxes b ON b.id=m.mailbox_id
+             JOIN emails e ON e.id=m.email_id
+             WHERE m.email_id=? AND b.virtual=0 AND e.orphaned_from=''
+             LIMIT 2",
+        )?;
+        q.query_map([expected_email], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?, r.get::<_, u32>(2)?,
+                r.get::<_, u64>(3)?, r.get::<_, String>(4)?))
+        })?.collect::<Result<Vec<_>>>()?
+    };
+    let [(actual_mailbox, actual_uid, epoch, stored, saved)] = bindings.as_slice() else {
+        return Ok(ObservationCommit::Obsolete);
+    };
+    let modseq = modseq.get();
+    if actual_mailbox != mailbox || *actual_uid != uid || *epoch != uid_validity.get()
+        || *stored > modseq
+    {
+        return Ok(ObservationCommit::Obsolete);
+    }
+    if *stored == modseq {
+        let saved: BTreeMap<String, bool> = serde_json::from_str(saved)
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        if saved.len() != keywords.len() || !keywords.iter().all(|k| saved.get(*k) == Some(&true)) {
+            // A contradictory snapshot at the same sequence is not safe to
+            // apply, even if the provider promised a fresh FETCH.
+            return Ok(ObservationCommit::Obsolete);
+        }
+        return Ok(ObservationCommit::Applied(None));
+    }
+    let states = set_keywords_in(&tx, mailbox, uid, keywords, modseq)?;
+    tx.commit()?;
+    Ok(ObservationCommit::Applied(states))
+}
+
 
 fn apply(
     tx: &Transaction<'_>,
@@ -141,4 +219,50 @@ fn apply(
             .collect::<Result<Vec<_>>>()?;
     }
     Ok(Some((id, boxes)))
+}
+
+#[cfg(test)]
+mod observed_tests {
+    use super::*;
+
+    #[test]
+    fn observed_update_fences_wrong_epoch_and_stale_sequence() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE index_meta(id, generation, seq, ready, email_seq, mailbox_seq, updated_at);
+             CREATE TABLE mailboxes(id, uid_validity, virtual);
+             CREATE TABLE memberships(mailbox_id, uid, email_id, mod_seq);
+             CREATE TABLE emails(id, thread_id, keywords, seen, flagged, draft, answered, orphaned_from);
+             CREATE TABLE changelog(seq, type, object_id, kind, created_at);
+             INSERT INTO index_meta VALUES(1,8,0,1,0,0,'');
+             INSERT INTO mailboxes VALUES('physical',11,0),('label',0,1);
+             INSERT INTO memberships VALUES('physical',2,'mail',5),('label',2,'mail',0);
+             INSERT INTO emails VALUES('mail','thread','{}',0,0,0,0,'');",
+        ).unwrap();
+
+        let words = BTreeSet::from(["$seen"]);
+        let mut commit = |epoch, seq| {
+            commit_observed_keywords(
+                &mut db, "mail", "physical", 2,
+                std::num::NonZeroU32::new(epoch).unwrap(), &words,
+                std::num::NonZeroU64::new(seq).unwrap(),
+            ).unwrap()
+        };
+        assert_eq!(commit(10, 6), ObservationCommit::Obsolete);
+        assert_eq!(commit(11, 4), ObservationCommit::Obsolete);
+        assert_eq!(commit(11, 5), ObservationCommit::Obsolete);
+        let ObservationCommit::Applied(Some(states)) = commit(11, 6) else {
+            panic!("the current physical observation must apply");
+        };
+        assert_eq!(states.get("Email").map(String::as_str), Some("8-1"));
+        assert_eq!(commit(11, 6), ObservationCommit::Applied(None));
+        drop(commit);
+        let (seq, seen, changes): (u64, bool, u64) = db.query_row(
+            "SELECT m.mod_seq, e.seen, (SELECT count(*) FROM changelog)
+             FROM memberships m JOIN emails e ON e.id=m.email_id
+             WHERE m.mailbox_id='physical'",
+            [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).unwrap();
+        assert_eq!((seq, seen, changes), (6, true, 3));
+    }
 }
