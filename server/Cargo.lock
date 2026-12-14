@@ -323,6 +323,7 @@ dependencies = [
  "bytes",
  "chrono",
  "futures-util",
+ "getrandom 0.4.4",
  "http",
  "rust-web-utils",
  "serde",
