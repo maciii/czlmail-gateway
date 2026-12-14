@@ -61,14 +61,75 @@ pub trait KeywordBackend {
     fn reconcile(&mut self, target: &Placement);
 }
 
+/// A provider readback from the reselected mailbox, never the original
+/// requested delta. The named placement must come from the readback itself.
+pub struct ObservedKeywords {
+    pub placement: Placement,
+    pub keywords: BTreeSet<String>,
+    pub modseq: std::num::NonZeroU64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum RepairCommit {
+    /// The exact observed membership and flags were committed, or are already
+    /// stored at this sequence. Counts and changelog share that transaction.
+    Current,
+    /// The local transaction saw a newer sequence or a changed membership.
+    Obsolete,
+}
+
+/// Recovery is distinct from the request path; a dedicated owner-side handler
+/// must call it after the queued reconciliation signal, under the same lease.
+/// The provider read must be a fresh fetch from the current UIDVALIDITY, not a
+/// cached value or a new STORE. Unsupported reads leave the writer blocked.
+pub trait KeywordRecoveryBackend: KeywordBackend {
+    fn observe(&mut self, target: &Placement) -> Result<ObservedKeywords, Error>;
+    fn commit_observed(
+        &mut self,
+        message: &str,
+        observation: &ObservedKeywords,
+    ) -> Result<RepairCommit, Error>;
+}
+
+struct PendingRepair {
+    message: String,
+    target: Placement,
+}
+
 #[derive(Default)]
 pub struct KeywordWriter {
-    // Remains set after an uncertain acknowledgement/commit. Reconciliation
-    // must finish before the account owner can replace a quarantined writer.
-    blocked: Mutex<bool>,
+    // Intentionally in memory. A future persistent owner must reconstruct
+    // this fence, or synchronize the account before exposing writes on boot.
+    blocked: Mutex<Option<PendingRepair>>,
 }
 
 impl KeywordWriter {
+    /// Repair one quarantined update without replaying the requested delta.
+    /// False means no repair was pending. True means authoritative flags were
+    /// reconciled and the state is readable; it is not success for the old call.
+    pub fn repair(&self, backend: &mut impl KeywordRecoveryBackend) -> Result<bool, Error> {
+        let mut blocked = self.blocked.lock().map_err(|_| Error::Unavailable)?;
+        let Some(pending) = blocked.as_ref() else {
+            return Ok(false);
+        };
+        backend.ready()?;
+        let current = backend.locate(&pending.message)?.ok_or(Error::Missing)?;
+        if current.placement != pending.target {
+            return Err(Error::Unavailable);
+        }
+        let observed = backend.observe(&pending.target)?;
+        if observed.placement != pending.target {
+            return Err(Error::Unavailable);
+        }
+        if backend.commit_observed(&pending.message, &observed)? != RepairCommit::Current {
+            return Err(Error::Unavailable);
+        }
+        backend.state()?;
+        *blocked = None;
+        Ok(true)
+    }
+
+
     pub fn update(
         &self,
         backend: &mut impl KeywordBackend,
@@ -78,16 +139,16 @@ impl KeywordWriter {
     ) -> Result<KeywordSetResult, KeywordMethodError> {
         let unavailable = || KeywordMethodError::Worker(Error::Unavailable);
         let mut blocked = self.blocked.lock().map_err(|_| unavailable())?;
-        if *blocked {
+        if blocked.is_some() {
             return Err(unavailable());
         }
         let mut port = Session { backend, selected: None, uncertain: false };
         let result = apply_keyword_update(&mut port, message, if_in_state, patch);
         if port.uncertain {
-            *blocked = true;
-            if let Some(target) = port.selected.as_ref() {
-                port.backend.reconcile(target);
-            }
+            let target = port.selected.take().ok_or_else(unavailable)?;
+            *blocked = Some(PendingRepair { message: message.into(), target: target.clone() });
+            // The hook enqueues only; actual repair runs later under this lock.
+            port.backend.reconcile(&target);
         }
         result
     }
@@ -126,7 +187,7 @@ impl<B: KeywordBackend> ScopedKeywordPort for Session<'_, B> {
         let Some(row) = self.backend.locate(message)? else {
             return Ok(None);
         };
-        if row.placement.mailbox.is_empty() || row.placement.uid == 0 {
+        if row.placement.mailbox.is_empty() || row.placement.uid == 0 || row.placement.uid_validity == 0 {
             return Err(Error::Storage);
         }
         self.selected = Some(row.placement);
@@ -171,5 +232,128 @@ impl<B: KeywordBackend> ScopedKeywordPort for Session<'_, B> {
         }
         self.backend.commit(message, target, &row.keywords, modseq)
             .map_err(|_| Error::Storage)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    struct Fake {
+        words: BTreeSet<String>,
+        modseq: u64,
+        operations: Vec<StoreMode>,
+        scheduled: usize,
+        select_epoch: u32,
+        repair_is_obsolete: bool,
+        repair_commits: usize,
+    }
+
+    impl KeywordBackend for Fake {
+        fn state(&mut self) -> Result<String, Error> {
+            Ok(self.modseq.to_string())
+        }
+        fn ready(&mut self) -> Result<(), Error> {
+            Ok(())
+        }
+        fn locate(&mut self, _: &str) -> Result<Option<Located>, Error> {
+            Ok(Some(Located {
+                placement: Placement { mailbox: "owned".into(), uid: 4, uid_validity: 19 },
+                keywords: self.words.clone(),
+            }))
+        }
+        fn select(&mut self, _: &Placement) -> Result<(), Error> {
+            Ok(())
+        }
+        fn store(
+            &mut self,
+            _: &Placement,
+            mode: StoreMode,
+            _: &[String],
+            _: &mut dyn FnMut(u32, u64),
+        ) -> Result<(), Error> {
+            self.operations.push(mode);
+            match mode {
+                StoreMode::Add => Ok(()),
+                StoreMode::Remove => Err(Error::Unavailable),
+            }
+        }
+        fn commit(
+            &mut self,
+            _: &str,
+            _: &Placement,
+            _: &BTreeSet<String>,
+            _: u64,
+        ) -> Result<(), Error> {
+            panic!("uncertain provider result must not commit the requested delta")
+        }
+        fn reconcile(&mut self, _: &Placement) {
+            self.scheduled += 1;
+        }
+    }
+
+    impl KeywordRecoveryBackend for Fake {
+        fn observe(&mut self, target: &Placement) -> Result<ObservedKeywords, Error> {
+            let mut placement = target.clone();
+            placement.uid_validity = self.select_epoch;
+            Ok(ObservedKeywords {
+                placement,
+                // The provider applied Add; the old flag is still present.
+                keywords: BTreeSet::from(["new".into(), "old".into()]),
+                modseq: std::num::NonZeroU64::new(24).unwrap(),
+            })
+        }
+        fn commit_observed(
+            &mut self,
+            _: &str,
+            observation: &ObservedKeywords,
+        ) -> Result<RepairCommit, Error> {
+            if self.repair_is_obsolete {
+                return Ok(RepairCommit::Obsolete);
+            }
+            self.words.clone_from(&observation.keywords);
+            self.modseq = observation.modseq.get();
+            self.repair_commits += 1;
+            Ok(RepairCommit::Current)
+        }
+    }
+
+    #[test]
+    fn partial_store_stays_blocked_until_fresh_readback_commits() {
+        let writer = KeywordWriter::default();
+        let mut fake = Fake {
+            words: BTreeSet::from(["old".into()]),
+            modseq: 20,
+            operations: vec![],
+            scheduled: 0,
+            select_epoch: 20,
+            repair_is_obsolete: true,
+            repair_commits: 0,
+        };
+        let patch = json!({"keywords": {"new": true}});
+        let patch = patch.as_object().unwrap();
+        assert_eq!(
+            writer.update(&mut fake, "email", Some("20"), patch),
+            Err(KeywordMethodError::Worker(Error::Unavailable))
+        );
+        assert_eq!(fake.operations, [StoreMode::Add, StoreMode::Remove]);
+        assert_eq!(fake.scheduled, 1);
+        assert_eq!(writer.repair(&mut fake), Err(Error::Unavailable));
+        assert_eq!(fake.repair_commits, 0);
+        fake.select_epoch = 19;
+        assert_eq!(writer.repair(&mut fake), Err(Error::Unavailable));
+        assert_eq!(fake.repair_commits, 0);
+        assert_eq!(
+            writer.update(&mut fake, "email", None, patch),
+            Err(KeywordMethodError::Worker(Error::Unavailable))
+        );
+        fake.repair_is_obsolete = false;
+        assert_eq!(writer.repair(&mut fake), Ok(true));
+        assert_eq!(fake.repair_commits, 1);
+        assert_eq!(fake.modseq, 24);
+        assert_eq!(fake.words, BTreeSet::from(["new".into(), "old".into()]));
+        assert_eq!(writer.repair(&mut fake), Ok(false));
+        assert_eq!(fake.operations, [StoreMode::Add, StoreMode::Remove]);
     }
 }
