@@ -23,6 +23,15 @@ pub(crate) fn legacy_time(raw: &str) -> Option<String> {
 pub use catalog::{Authenticator, Identity, MethodContext, ReadGateway};
 pub use registry::{RunnerLease, Status};
 mod email_query;
+pub mod identity_set;
+pub use identity_set::DetachedIdentityMount;
+pub mod batch_email;
+pub mod batch_index;
+mod batch_mount;
+pub use batch_mount::DetachedBatchEmailMount;
+pub mod email_import;
+mod import_mount;
+pub use import_mount::DetachedImportMount;
 pub mod keyword_update;
 pub mod keyword_writer;
 pub mod keyword_index;

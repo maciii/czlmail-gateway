@@ -38,7 +38,7 @@ fn floor(db: &Connection, account: &str, kind: &str) -> rusqlite::Result<i64> {
         params![account,kind], |r| r.get(0),
     )
 }
-fn state(db: &Connection, account: &str, kind: &str) -> rusqlite::Result<i64> {
+pub(super) fn state(db: &Connection, account: &str, kind: &str) -> rusqlite::Result<i64> {
     let state: i64 = db.query_row(
         "SELECT coalesce(max(seq),0) FROM object_changes WHERE account_id=? AND type=?",
         params![account,kind], |r| r.get(0),
@@ -60,7 +60,7 @@ fn projection(value: Value, properties: Option<&[Value]>) -> Value {
     }
     Value::Object(obj)
 }
-fn has_identities(db: &Connection, account: &str) -> rusqlite::Result<bool> {
+pub(super) fn has_identities(db: &Connection, account: &str) -> rusqlite::Result<bool> {
     db.query_row(
         "SELECT EXISTS(SELECT 1 FROM identities WHERE account_id=? AND source IN ('primary','provider'))",
         [account], |r| r.get(0),

@@ -288,6 +288,58 @@ impl<'a, 'owner> FixtureApplication<'a, 'owner> {
         serde_json::from_slice(response.body()).unwrap()
     }
 
+    pub(super) fn detached_identities<B: czlmail_gateway::protocol::identity_set::IdentityCommands>(
+        &self, owned: B,
+    ) -> czlmail_gateway::protocol::DetachedIdentityMount<B> {
+        czlmail_gateway::protocol::DetachedIdentityMount::new(
+            OWNER.into(), ACCOUNT.into(), self.lease.clone(), owned)
+    }
+
+    pub(super) fn mutate_identity<B: czlmail_gateway::protocol::identity_set::IdentityCommands>(
+        &self, args: Value, mount: &czlmail_gateway::protocol::DetachedIdentityMount<B>,
+    ) -> Value {
+        let env=json!({"using":[CORE,"urn:ietf:params:jmap:submission"],"createdIds":{},
+            "methodCalls":[["Identity/set",args,"set"]]});
+        let req=Request::post("/jmap/api").body(serde_json::to_vec(&env).unwrap()).unwrap();
+        let response=self.views.route_detached_identity(req,mount).unwrap();
+        assert_eq!(response.status(),StatusCode::OK);
+        serde_json::from_slice(response.body()).unwrap()
+    }
+
+    pub(super) fn detached_batch_emails<B: czlmail_gateway::protocol::batch_email::OwnedEmailChanges>(
+        &self, backend: B,
+    ) -> czlmail_gateway::protocol::DetachedBatchEmailMount<B> {
+        czlmail_gateway::protocol::DetachedBatchEmailMount::new(
+            OWNER.into(), ACCOUNT.into(), self.lease.clone(), backend)
+    }
+
+    pub(super) fn batch_emails<B: czlmail_gateway::protocol::batch_email::OwnedEmailChanges>(
+        &self, args: Value, mount: &czlmail_gateway::protocol::DetachedBatchEmailMount<B>,
+    ) -> Value {
+        let env=json!({"using":[CORE,MAIL],"createdIds":{},"methodCalls":[["Email/set",args,"set"]]});
+        let req=Request::post("/jmap/api").body(serde_json::to_vec(&env).unwrap()).unwrap();
+        let response=self.views.route_detached_batch_email(req,mount).unwrap();
+        assert_eq!(response.status(),StatusCode::OK);
+        serde_json::from_slice(response.body()).unwrap()
+    }
+
+    pub(super) fn detached_import<P: czlmail_gateway::protocol::email_import::AccountAppender>(
+        &self, owner:czlmail_gateway::protocol::email_import::ImportService<P>,
+    )->czlmail_gateway::protocol::DetachedImportMount<P>{
+        czlmail_gateway::protocol::DetachedImportMount::new(self.lease.clone(),owner)
+    }
+
+    pub(super) fn import_uploaded<P: czlmail_gateway::protocol::email_import::AccountAppender>(
+        &self,args:Value,mount:&czlmail_gateway::protocol::DetachedImportMount<P>,
+    )->Value{
+        let env=json!({"using":[CORE,MAIL],"createdIds":{},
+            "methodCalls":[["Email/import",args,"import"]]});
+        let req=Request::post("/jmap/api").body(serde_json::to_vec(&env).unwrap()).unwrap();
+        let response=self.views.route_detached_import(req,mount).unwrap();
+        assert_eq!(response.status(),StatusCode::OK);
+        serde_json::from_slice(response.body()).unwrap()
+    }
+
     pub(super) fn close(self) {
         let _ = self.views.close();
     }

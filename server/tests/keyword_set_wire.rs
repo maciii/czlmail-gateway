@@ -466,6 +466,95 @@ impl UploadIdentitySource for FixtureUploadIds {
     }
 }
 
+struct FixtureAppend {
+    db: Connection,
+}
+impl czlmail_gateway::protocol::email_import::AccountAppender for FixtureAppend {
+    fn ready(&mut self)->Result<(),czlmail_gateway::protocol::email_import::ImportError>{Ok(())}
+    fn multiple_mailboxes(&self)->bool{false}
+    fn now(&self)->chrono::DateTime<chrono::Utc>{
+        chrono::DateTime::parse_from_rfc3339("2026-12-14T02:00:00Z").unwrap().with_timezone(&chrono::Utc)
+    }
+    fn append(&mut self,folder:&str,bytes:&[u8],words:&BTreeSet<String>,received:chrono::DateTime<chrono::Utc>)
+        ->Result<czlmail_gateway::protocol::email_import::Appended,czlmail_gateway::protocol::email_import::ImportError>{
+        use czlmail_gateway::protocol::email_import::{Appended,ImportError};
+        assert_eq!(folder,"m1");
+        assert!(bytes.starts_with(b"From: import@example.invalid"));
+        let flags=serde_json::to_string(&words.iter().map(|key|(key,true))
+            .collect::<std::collections::BTreeMap<_,_>>()).unwrap();
+        let at=received.format("%Y-%m-%d %H:%M:%S%.f+00:00").to_string();
+        let task=(|| ->rusqlite::Result<()>{
+            let tx=self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            tx.execute("INSERT INTO emails(id,thread_id,received_at,size,keywords,seen,orphaned_from,
+                subject,preview,from_addr,to_addr,refs)
+                VALUES('import-fixture','import-thread',?,?,?,1,'','Imported','Synthetic','[]','[]','[]')",
+                params![at,bytes.len() as i64,flags])?;
+            tx.execute("INSERT INTO memberships(mailbox_id,uid,email_id,mod_seq)
+                VALUES('m1',900,'import-fixture',0)",[])?;
+            let next:i64=tx.query_row("SELECT seq+1 FROM index_meta WHERE id=1",[],|r|r.get(0))?;
+            tx.execute("INSERT INTO changelog(seq,type,object_id,kind,created_at)
+                VALUES(?,'Email','import-fixture','created',?)",params![next,at])?;
+            tx.execute("UPDATE index_meta SET seq=?,email_seq=? WHERE id=1",params![next,next])?;
+            tx.commit()
+        })();
+        task.map(|_|Appended::Indexed("import-fixture".into())).map_err(|_|ImportError::Storage)
+    }
+}
+
+struct FixtureBatchChange {
+    db:Connection,
+    observed:std::rc::Rc<RefCell<Vec<&'static str>>>,
+}
+impl czlmail_gateway::protocol::batch_index::AccountMutator for FixtureBatchChange{
+    fn ready(&mut self)->Result<(),czlmail_gateway::protocol::batch_email::WriteError>{Ok(())}
+    fn supports_labels(&self)->bool{false}
+    fn move_acknowledged(&mut self,ids:&[String],target:&str)->Result<(),czlmail_gateway::protocol::batch_email::WriteError>{
+        use czlmail_gateway::protocol::batch_email::WriteError;
+        assert_eq!(ids,["import-fixture"]);
+        assert_eq!(target,"rehearsal-1");
+        self.observed.borrow_mut().push("move");
+        self.db.execute("UPDATE memberships SET mailbox_id=? WHERE email_id='import-fixture'",
+            [target]).map(|_|()).map_err(|_|WriteError::Storage)
+    }
+    fn labels_acknowledged(&mut self,_:&[String],_:&czlmail_gateway::protocol::batch_email::Delta)
+        ->Result<(),czlmail_gateway::protocol::batch_email::WriteError>{
+        Err(czlmail_gateway::protocol::batch_email::WriteError::Refused)
+    }
+    fn keywords_acknowledged(&mut self,ids:&[String],delta:&czlmail_gateway::protocol::batch_email::Delta)
+        ->Result<(),czlmail_gateway::protocol::batch_email::WriteError>{
+        use czlmail_gateway::protocol::batch_email::WriteError;
+        assert_eq!(ids,["import-fixture"]);
+        self.observed.borrow_mut().push("keywords");
+        let (mailbox,uid,raw):(String,u32,String)=self.db.query_row(
+            "SELECT m.mailbox_id,m.uid,e.keywords FROM memberships m JOIN emails e ON e.id=m.email_id
+             WHERE m.email_id='import-fixture'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
+        ).map_err(|_|WriteError::Storage)?;
+        assert_eq!(mailbox,"rehearsal-1");
+        let mut words:BTreeSet<String>=serde_json::from_str::<std::collections::BTreeMap<String,bool>>(&raw)
+            .unwrap().into_iter().filter_map(|(k,on)|on.then_some(k)).collect();
+        words.extend(delta.add.iter().cloned());
+        for key in &delta.remove{words.remove(key);}
+        keyword_tx::set_keywords(&mut self.db,&mailbox,uid,&words.iter().map(String::as_str).collect(),0)
+            .map(|_|()).map_err(|_|WriteError::Storage)
+    }
+    fn destroy_acknowledged(&mut self,ids:&[String])->Result<(),czlmail_gateway::protocol::batch_email::WriteError>{
+        use czlmail_gateway::protocol::batch_email::WriteError;
+        assert_eq!(ids,["import-fixture"]);
+        self.observed.borrow_mut().push("destroy");
+        (|| -> rusqlite::Result<()> {
+            let tx=self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            tx.execute("DELETE FROM memberships WHERE email_id='import-fixture'",[])?;
+            tx.execute("DELETE FROM emails WHERE id='import-fixture'",[])?;
+            let seq:i64=tx.query_row("SELECT seq+1 FROM index_meta WHERE id=1",[],|r|r.get(0))?;
+            tx.execute("INSERT INTO changelog(seq,type,object_id,kind,created_at)
+                VALUES(?,'Email','import-fixture','destroyed','2026-12-14 00:00:00+00:00')",[seq])?;
+            tx.execute("UPDATE index_meta SET seq=?,email_seq=? WHERE id=1",params![seq,seq])?;
+            tx.commit()
+        })().map_err(|_|WriteError::Storage)
+    }
+}
+
+
 #[test]
 fn go_email_set_keywords_and_reopen_match_owned_rust_subject() {
     let own = Harness::new();
@@ -694,13 +783,46 @@ data: ").unwrap().trim_end();
         let no_send = app.read_submission("EmailSubmission/set", json!({"accountId":ACCOUNT,"create":{}}));
         assert_eq!(no_send[0], "error");
         assert_eq!(no_send[1]["type"], "unknownMethod");
+        use czlmail_gateway::protocol::identity_set::{AliasSource,LegacyIdentityCommands};
+        struct FixtureAlias(Option<String>);
+        impl AliasSource for FixtureAlias {
+            fn next_id(&mut self)->Option<String>{self.0.take()}
+            fn time(&mut self)->chrono::DateTime<chrono::Utc>{
+                chrono::DateTime::parse_from_rfc3339("2026-12-14T00:00:00Z").unwrap().to_utc()
+            }
+        }
+        let main = Connection::open_with_flags(&fixture.catalog,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW).unwrap();
+        let alias = "iaaaaaaaaaaaaaaaaaaaa";
+        let writer=app.detached_identities(LegacyIdentityCommands::owned(main,FixtureAlias(Some(alias.into()))));
+        let before=identity[1]["state"].as_str().unwrap();
+        let response=app.mutate_identity(json!({"accountId":ACCOUNT,"ifInState":before,"create":{
+            "same":{"email":"DEMO@example.invalid","name":"Local alias"},
+            "other":{"email":"elsewhere@example.invalid"}},
+            "destroy":["synthetic-identity"]}),&writer);
+        assert_eq!(response["methodResponses"][0][1]["created"]["same"]["id"],alias);
+        assert_eq!(response["methodResponses"][0][1]["notCreated"]["other"]["type"],"forbiddenFrom");
+        assert_eq!(response["methodResponses"][0][1]["notDestroyed"]["synthetic-identity"]["type"],"forbidden");
+        let response=app.read_submission("Identity/changes",json!({"accountId":ACCOUNT,"sinceState":before}));
+        assert_eq!(response[1]["created"],json!([alias]));
+        let response=app.mutate_identity(json!({"accountId":ACCOUNT,"update":{
+            (alias):{"name":"Renamed alias","replyTo":null}}}),&writer);
+        assert_eq!(response["methodResponses"][0][1]["updated"],json!({(alias):null}));
+        let response=app.read_submission("Identity/get",json!({"accountId":ACCOUNT,"ids":[alias]}));
+        assert_eq!(response[1]["list"][0]["name"],"Renamed alias");
+        let response=app.mutate_identity(json!({"accountId":ACCOUNT,"destroy":[alias]}),&writer);
+        assert_eq!(response["methodResponses"][0][1]["destroyed"],json!([alias]));
+
     }
     {
         let blobs_dir = fixture.root.join("blobs");
         fs::create_dir(&blobs_dir).unwrap();
         let store = OwnedUploads::claim_existing(&blobs_dir).unwrap();
         let blob = DetachedBlobs::new(store, FixtureUploadIds);
-        let message = b"synthetic attachment bytes";
+        let message = b"From: import@example.invalid
+Subject: Synthetic
+
+Synthetic attachment bytes";
         let bytes = app.detached_blob(
             Request::post(format!("/jmap/upload/{ACCOUNT}/")).header("content-type","text/plain")
                 .body(message.to_vec()).unwrap(), &blob,
@@ -729,6 +851,46 @@ data: ").unwrap().trim_end();
         let absent = app.detached_blob(Request::get(format!("/jmap/download/{ACCOUNT}/q-other/note.txt"))
             .body(Vec::new()).unwrap(), &blob);
         assert_eq!(absent.status(), StatusCode::NOT_FOUND);
+        let id = id.to_owned();
+        drop(blob);
+        let importer = czlmail_gateway::protocol::email_import::ImportService::from_owned_parts(
+            "demo".into(),ACCOUNT.into(),fixture.open(false).unwrap(),
+            OwnedUploads::claim_existing(&blobs_dir).unwrap(),FixtureAppend{db:fixture.open(true).unwrap()});
+        let mounted=app.detached_import(importer);
+        let imported=app.import_uploaded(json!({"accountId":ACCOUNT,"emails":{"upload":{
+            "blobId":id,"mailboxIds":{"m1":true},"keywords":{"$seen":true}
+        }}}),&mounted);
+        assert_eq!(imported["methodResponses"][0][0],"Email/import");
+        let created=&imported["methodResponses"][0][1]["created"]["upload"];
+        assert_eq!(created["id"],"import-fixture");
+        assert_eq!(created["threadId"],"import-thread");
+        assert_eq!(created["blobId"],"mimport-fixture");
+        let absent=app.import_uploaded(json!({"accountId":ACCOUNT,"emails":{"wrong":{
+            "blobId":"q-unknown","mailboxIds":{"m1":true}
+        }}}),&mounted);
+        assert_eq!(absent["methodResponses"][0][1]["notCreated"]["wrong"]["type"],"blobNotFound");
+        let f=DetachedMailboxProvider {conn:fixture.open(true).unwrap(), next:0};
+        let folders=app.detached_mailboxes(SqliteMailboxPort::new(fixture.open(false).unwrap(),f));
+        let added=app.real_dispatch_mailboxes(json!({"accountId":ACCOUNT,
+            "create":{"destination":{"name":"Fixture destination"}}}),&folders);
+        assert_eq!(added["methodResponses"][0][1]["created"]["destination"]["id"],"rehearsal-1");
+        let observed=std::rc::Rc::new(RefCell::new(Vec::new()));
+        let owner=czlmail_gateway::protocol::batch_index::SqliteEmailChanges::new(
+            fixture.open(false).unwrap(),FixtureBatchChange{db:fixture.open(true).unwrap(),observed:observed.clone()});
+        let updates=app.detached_batch_emails(owner);
+        let request=json!({"accountId":ACCOUNT,"update":{"import-fixture":{
+            "mailboxIds":{"rehearsal-1":true},"keywords/$flagged":true}}});
+        let response=app.batch_emails(request,&updates);
+        assert_eq!(response["methodResponses"][0][1]["updated"],json!({"import-fixture":null}));
+        assert_eq!(observed.borrow().as_slice(),["move","keywords"]);
+        let flags:String=fixture.open(false).unwrap().query_row(
+            "SELECT keywords FROM emails WHERE id='import-fixture'",[],|r|r.get(0)).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&flags).unwrap()["$flagged"],true);
+        let response=app.batch_emails(json!({"accountId":ACCOUNT,
+            "destroy":["import-fixture","import-fixture"]}),&updates);
+        assert_eq!(response["methodResponses"][0][1]["destroyed"],json!(["import-fixture"]));
+        assert_eq!(observed.borrow().as_slice(),["move","keywords","destroy"]);
+
     }
     {
         use sha2::{Digest,Sha256};

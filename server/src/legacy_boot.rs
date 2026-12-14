@@ -177,6 +177,24 @@ impl<A: Authenticator> ExistingGateway<A> {
         self.application.route_in_detached_submission_rehearsal(req,mount)
     }
 
+    pub fn route_detached_identity<B: crate::protocol::identity_set::IdentityCommands>(
+        &self, req: Request<Vec<u8>>, mount: &crate::protocol::DetachedIdentityMount<B>,
+    ) -> Option<Response<Vec<u8>>> {
+        self.application.route_in_detached_identity_rehearsal(req, mount)
+    }
+
+    pub fn route_detached_batch_email<B: crate::protocol::batch_email::OwnedEmailChanges>(
+        &self, req: Request<Vec<u8>>, mount: &crate::protocol::DetachedBatchEmailMount<B>,
+    ) -> Option<Response<Vec<u8>>> {
+        self.application.route_in_detached_batch_email_rehearsal(req, mount)
+    }
+
+    pub fn route_detached_import<P: crate::protocol::email_import::AccountAppender>(
+        &self,req:Request<Vec<u8>>,mount:&crate::protocol::DetachedImportMount<P>,
+    )->Option<Response<Vec<u8>>>{
+        self.application.route_in_detached_import_rehearsal(req,mount)
+    }
+
     /// Before calling, drop all runner/mount backends and requests still owned
     /// by the caller. Until a production scheduler exists this type has none.
     pub fn close(self) -> DetachedSnapshot {

@@ -123,6 +123,24 @@ impl<A: Authenticator> Application<A> {
         self.route_inner(req, Some(mount))
     }
 
+    pub fn route_in_detached_identity_rehearsal<B: super::identity_set::IdentityCommands>(
+        &self, req: Request<Vec<u8>>, mount: &super::DetachedIdentityMount<B>,
+    ) -> Option<Response<Vec<u8>>> {
+        self.route_inner(req, Some(mount))
+    }
+
+    pub fn route_in_detached_batch_email_rehearsal<B: super::batch_email::OwnedEmailChanges>(
+        &self, req: Request<Vec<u8>>, mount: &super::DetachedBatchEmailMount<B>,
+    ) -> Option<Response<Vec<u8>>> {
+        self.route_inner(req, Some(mount))
+    }
+
+    pub fn route_in_detached_import_rehearsal<P: super::email_import::AccountAppender>(
+        &self, req: Request<Vec<u8>>, mount:&super::DetachedImportMount<P>,
+    )->Option<Response<Vec<u8>>>{
+        self.route_inner(req,Some(mount))
+    }
+
     /// Owner-side operation; never reachable through HTTP.
     pub fn repair_detached_keywords<B: super::keyword_writer::KeywordRecoveryBackend>(
         &self, mount: &super::keyword_mount::DetachedKeywordMount<B>,

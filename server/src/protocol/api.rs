@@ -137,8 +137,8 @@ pub(super) fn dispatch<'a>(
     let mut done = Vec::new();
     for (method, args, id) in parsed {
         let result = (|| {
-            if matches!(method.as_str(), "Email/set" | "Mailbox/set" | "EmailSubmission/set") {
-                let capability = if method == "EmailSubmission/set" {
+            if matches!(method.as_str(), "Email/set" | "Mailbox/set" | "EmailSubmission/set" | "Identity/set" | "Email/import") {
+                let capability = if matches!(method.as_str(),"EmailSubmission/set" | "Identity/set") {
                     super::submission_reads::CAPABILITY
                 } else { MAIL };
                 if !using.iter().any(|v| v == capability) {
