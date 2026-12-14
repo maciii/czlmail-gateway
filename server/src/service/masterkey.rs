@@ -224,7 +224,7 @@ async fn rotate_column(
     Ok(n)
 }
 
-async fn read_key_meta(db: &SqlitePool) -> Result<(u32, String), Error> {
+pub(crate) async fn read_key_meta(db: &SqlitePool) -> Result<(u32, String), Error> {
     let rows: Vec<(String, String)> =
         sqlx::query_as(r#"SELECT "key", "value" FROM meta WHERE "key" IN (?, ?)"#)
             .bind(META_MASTER_KEY_VERSION)
