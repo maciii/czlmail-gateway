@@ -42,8 +42,11 @@ pub(super) async fn load_messages(
 ) -> Result<HashMap<String, Message>, Error> {
     let mut out: HashMap<String, Message> = HashMap::with_capacity(ids.len());
     for part in ids.chunks(500) {
+        // `+` keeps SQLite off idx_emails_orphaned_from: nearly every row has
+        // '', and without statistics the planner (3.50) scanned the whole
+        // table through that index instead of looking up the ids.
         let sql = format!(
-            "SELECT * FROM emails WHERE id IN ({}) AND orphaned_from = ''",
+            "SELECT * FROM emails WHERE id IN ({}) AND +orphaned_from = ''",
             placeholders(part.len())
         );
         let mut q = sqlx::query(AssertSqlSafe(sql));

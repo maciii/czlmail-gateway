@@ -44,7 +44,7 @@ impl Service {
         let mut members: HashMap<String, Vec<String>> = HashMap::new();
         for part in ids.chunks(500) {
             let sql = format!(
-                "SELECT id, thread_id FROM emails WHERE thread_id IN ({}) AND orphaned_from = '' \
+                "SELECT id, thread_id FROM emails WHERE thread_id IN ({}) AND +orphaned_from = '' \
                  ORDER BY received_at, id",
                 placeholders(part.len())
             );
