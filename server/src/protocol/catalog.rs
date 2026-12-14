@@ -347,13 +347,13 @@ impl<A: Authenticator> ReadGateway<A> {
         req: Request<Vec<u8>>,
         port: impl FnMut(MethodContext<'_>),
     ) -> Option<Response<Value>> {
-        self.route_inner(req, None, port)
+        self.route_inner(req, super::owned_dispatch::Routing::None, port)
     }
 
     pub(super) fn route_with_detached_keywords(
         &self,
         req: Request<Vec<u8>>,
-        mount: Option<&dyn super::keyword_mount::DetachedMutationMount>,
+        mount: super::owned_dispatch::Routing<'_>,
     ) -> Option<Response<Value>> {
         self.route_inner(req, mount, |_| {})
     }
@@ -436,11 +436,11 @@ impl<A: Authenticator> ReadGateway<A> {
     fn route_inner(
         &self,
         req: Request<Vec<u8>>,
-        mount: Option<&dyn super::keyword_mount::DetachedMutationMount>,
+        mount: super::owned_dispatch::Routing<'_>,
         mut port: impl FnMut(MethodContext<'_>),
     ) -> Option<Response<Value>> {
         if let Some(port) = self.admin.as_deref() {
-            if let Some(response) = super::admin_reads::route(&self.db, port, &req, self.maintenance.as_deref()) {
+            if let Some(response) = super::admin_reads::route(&self.db, port, &req, self.maintenance.as_deref(), &self.registry) {
                 return Some(response);
             }
         }
@@ -454,7 +454,6 @@ impl<A: Authenticator> ReadGateway<A> {
             Err(res) => return Some(res),
         };
         if !session {
-            let keyword = mount.filter(|m| m.user() == user.as_str() && self.active_keyword_lease(*m));
             return Some(api::dispatch(
                 req.body(),
                 self.info.is_some(),
@@ -467,7 +466,8 @@ impl<A: Authenticator> ReadGateway<A> {
                         call_id,
                     })
                 },
-                keyword,
+                mount,
+                |m|m.user()==user.as_str() && self.active_keyword_lease(m),
                 self.submission_reads.then_some(&self.db),
                 || self.load(&user),
             ));

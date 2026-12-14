@@ -195,6 +195,21 @@ impl<A: Authenticator> ExistingGateway<A> {
         self.application.route_in_detached_import_rehearsal(req,mount)
     }
 
+
+    /// Explicit mail download from the same already claimed detached snapshot.
+    /// The ordinary route stays unchanged; no real provider is opened.
+    pub fn route_detached_cached_mail(
+        &self,req:Request<Vec<u8>>,lease:&crate::protocol::RunnerLease,now:chrono::DateTime<chrono::Utc>,
+    )->Option<Response<Vec<u8>>>{
+        self.application.route_in_detached_cache_rehearsal(req,&self.snapshot.path,lease,now)
+    }
+
+    pub fn route_detached_bundle(
+        &self,req:Request<Vec<u8>>,routes:&crate::protocol::DetachedRoutes<'_>,
+    )->Option<Response<Vec<u8>>>{
+        self.application.route_in_detached_bundle_rehearsal(req,routes)
+    }
+
     /// Before calling, drop all runner/mount backends and requests still owned
     /// by the caller. Until a production scheduler exists this type has none.
     pub fn close(self) -> DetachedSnapshot {

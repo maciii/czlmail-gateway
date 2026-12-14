@@ -20,6 +20,7 @@ impl<D: AccountDelivery> DetachedMutationMount for DetachedSubmissionMount<D> {
     fn user(&self)->&str {&self.user}
     fn account(&self)->&str {&self.account}
     fn lease(&self)->&RunnerLease {&self.lease}
+    fn write_blocked(&self)->bool{self.writer.write_blocked()}
     fn accepts(&self,method:&str)->bool {method=="EmailSubmission/set"}
     fn invoke(&self,args:&Value,known:&mut Value)->Result<Value,Value> {
         let mut ids:BTreeMap<String,String> = known.as_object().into_iter().flatten()

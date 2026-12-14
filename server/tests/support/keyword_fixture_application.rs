@@ -306,6 +306,19 @@ impl<'a, 'owner> FixtureApplication<'a, 'owner> {
         serde_json::from_slice(response.body()).unwrap()
     }
 
+    pub(super) fn download_cached(&self,req:Request<Vec<u8>>)->Response<Vec<u8>>{
+        let now=chrono::DateTime::parse_from_rfc3339("2026-12-14T03:00:00Z").unwrap().to_utc();
+        self.views.route_detached_cached_mail(req,&self.lease,now).unwrap()
+    }
+
+    pub(super) fn bundle(&self, calls: Value, routes:&czlmail_gateway::protocol::DetachedRoutes<'_>)->Value{
+        let env=json!({"using":[CORE,MAIL],"methodCalls":calls});
+        let req=Request::post("/jmap/api").body(serde_json::to_vec(&env).unwrap()).unwrap();
+        let response=self.views.route_detached_bundle(req,routes).unwrap();
+        assert_eq!(response.status(),StatusCode::OK);
+        serde_json::from_slice(response.body()).unwrap()
+    }
+
     pub(super) fn detached_batch_emails<B: czlmail_gateway::protocol::batch_email::OwnedEmailChanges>(
         &self, backend: B,
     ) -> czlmail_gateway::protocol::DetachedBatchEmailMount<B> {

@@ -53,6 +53,7 @@ impl<P:AccountAppender> ImportService<P> {
     )->Self{
         Self{user,account,backend:Mutex::new(Bound{account_db,inbox,provider,quarantined:false})}
     }
+    pub(super) fn write_blocked(&self)->bool{self.backend.lock().map_or(true,|b|b.quarantined)}
     pub(super) fn user(&self)->&str {&self.user}
     pub(super) fn account(&self)->&str {&self.account}
 

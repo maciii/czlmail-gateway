@@ -863,6 +863,21 @@ Synthetic attachment bytes";
         assert_eq!(imported["methodResponses"][0][0],"Email/import");
         let created=&imported["methodResponses"][0][1]["created"]["upload"];
         assert_eq!(created["id"],"import-fixture");
+        use sha2::Digest;
+        let cache=fixture.root.join("cache").join("mail").join(ACCOUNT);
+        fs::create_dir_all(&cache).unwrap();
+        let sha=sha2::Sha256::digest(b"import-fixture\0");
+        let cached:String=sha[..16].iter().map(|b|format!("{b:02x}")).collect::<Vec<_>>().join("");
+        fs::write(cache.join(format!("{cached}~abcdef01")),b"fixture stored mail").unwrap();
+        let req=Request::get(format!("/jmap/download/{ACCOUNT}/mimport-fixture/file.eml?type=message%2Frfc822"))
+            .header(http::header::RANGE,"bytes=0-6").body(Vec::new()).unwrap();
+        let media=app.download_cached(req);
+        assert_eq!(media.status(),StatusCode::PARTIAL_CONTENT);
+        assert_eq!(media.body().as_slice(),b"fixture");
+        let foreign=Request::get("/jmap/download/elsewhere/mimport-fixture/file.eml")
+            .body(Vec::new()).unwrap();
+        assert_eq!(app.download_cached(foreign).status(),StatusCode::NOT_FOUND);
+
         assert_eq!(created["threadId"],"import-thread");
         assert_eq!(created["blobId"],"mimport-fixture");
         let absent=app.import_uploaded(json!({"accountId":ACCOUNT,"emails":{"wrong":{
@@ -878,10 +893,21 @@ Synthetic attachment bytes";
         let owner=czlmail_gateway::protocol::batch_index::SqliteEmailChanges::new(
             fixture.open(false).unwrap(),FixtureBatchChange{db:fixture.open(true).unwrap(),observed:observed.clone()});
         let updates=app.detached_batch_emails(owner);
-        let request=json!({"accountId":ACCOUNT,"update":{"import-fixture":{
-            "mailboxIds":{"rehearsal-1":true},"keywords/$flagged":true}}});
-        let response=app.batch_emails(request,&updates);
-        assert_eq!(response["methodResponses"][0][1]["updated"],json!({"import-fixture":null}));
+        let mut routes=czlmail_gateway::protocol::DetachedRoutes::new();
+        routes.import(&mounted).unwrap();
+        routes.email_batches(&updates).unwrap();
+        assert_eq!(routes.email_batches(&updates),Err(czlmail_gateway::protocol::RouteError::Duplicate));
+        let response=app.bundle(json!([
+            ["Core/echo",{"selected":ACCOUNT},"source"],
+            ["Email/set",{"#accountId":{"name":"Core/echo","resultOf":"source","path":"/selected"},
+                "update":{"import-fixture":{"mailboxIds":{"rehearsal-1":true},"keywords/$flagged":true}}},"write"],
+            ["Email/get",{"accountId":ACCOUNT,"ids":["import-fixture"],"properties":["keywords"]},"read"],
+            ["Email/set",{"accountId":"elsewhere","destroy":["import-fixture"]},"foreign"]
+        ]),&routes);
+        assert_eq!(response["methodResponses"][1][1]["updated"],json!({"import-fixture":null}));
+        assert_eq!(response["methodResponses"][2][1]["list"][0]["keywords"]["$flagged"],true);
+        assert_eq!(response["methodResponses"][3][1]["type"],"accountNotFound");
+        assert!(response.get("createdIds").is_none());
         assert_eq!(observed.borrow().as_slice(),["move","keywords"]);
         let flags:String=fixture.open(false).unwrap().query_row(
             "SELECT keywords FROM emails WHERE id='import-fixture'",[],|r|r.get(0)).unwrap();

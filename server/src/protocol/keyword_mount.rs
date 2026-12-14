@@ -31,6 +31,7 @@ pub(super) trait DetachedMutationMount {
     fn lease(&self) -> &RunnerLease;
     fn accepts(&self, method: &str) -> bool;
     fn invoke(&self, args: &Value, request_ids: &mut Value) -> Result<Value, Value>;
+    fn write_blocked(&self)->bool {false}
     fn repair(&self) -> Result<bool, KeywordWorkerError> {
         Err(KeywordWorkerError::Unavailable)
     }
@@ -91,6 +92,7 @@ impl<B: KeywordRecoveryBackend> DetachedMutationMount for DetachedKeywordMount<B
         Ok(wire)
     }
 
+    fn write_blocked(&self)->bool {self.owner.write_blocked()}
     fn repair(&self) -> Result<bool, KeywordWorkerError> {
         self.owner.repair()
     }

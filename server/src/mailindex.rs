@@ -79,6 +79,27 @@ pub struct Index {
 }
 
 impl Index {
+
+    /// Read only the legacy metadata needed to authorize a cached section.
+    /// A destroyed draft's timestamp is returned for explicit host-clock
+    /// comparison; callers must not return expired bytes from a leftover file.
+    #[cfg(feature="offline-protocol")]
+    pub(crate) fn detached_cache_layout(&self,id:&str)->Result<Option<(String,Option<String>)>,Error>{
+        use rusqlite::OptionalExtension;
+        let tx=self.db.unchecked_transaction()?;
+        let live:Option<String>=tx.query_row(
+            "SELECT coalesce(body_structure,'') FROM emails WHERE id=? AND orphaned_from=''",
+            [id],|r|r.get(0)).optional()?;
+        let data=match live{
+            Some(layout)=>Some((layout,None)),
+            None=>tx.query_row(
+                "SELECT body_structure,deleted_at FROM deleted_drafts WHERE email_id=? LIMIT 1",
+                [id],|r|Ok((r.get(0)?,Some(r.get(1)?)))).optional()?,
+        };
+        tx.commit()?;
+        Ok(data)
+    }
+
     pub(crate) fn valid_id(id: &str) -> bool {
         (1..=64).contains(&id.len())
             && id

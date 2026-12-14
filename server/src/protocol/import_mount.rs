@@ -14,6 +14,7 @@ impl<P:AccountAppender> DetachedMutationMount for DetachedImportMount<P>{
     fn user(&self)->&str{self.owner.user()}
     fn account(&self)->&str{self.owner.account()}
     fn lease(&self)->&RunnerLease{&self.lease}
+    fn write_blocked(&self)->bool{self.owner.write_blocked()}
     fn accepts(&self,method:&str)->bool{method=="Email/import"}
     fn invoke(&self,args:&Value,request_ids:&mut Value)->Result<Value,Value>{
         let mut ids:BTreeMap<String,String>=request_ids.as_object().into_iter().flatten()

@@ -104,6 +104,7 @@ pub struct KeywordWriter {
 }
 
 impl KeywordWriter {
+    fn write_blocked(&self)->bool{self.blocked.lock().map_or(true,|b|b.is_some())}
     /// Repair one quarantined update without replaying the requested delta.
     /// False means no repair was pending. True means authoritative flags were
     /// reconciled and the state is readable; it is not success for the old call.
@@ -171,6 +172,7 @@ pub trait StartupSyncedBackend: KeywordBackend {
 }
 
 impl<B: StartupSyncedBackend> ScopedKeywordOwner<B> {
+    pub(super) fn write_blocked(&self)->bool{self.writer.write_blocked()}
     pub fn after_startup_sync(mut backend: B) -> Result<Self, Error> {
         let epoch_state = backend.startup_sync_state()?;
         backend.ready()?;

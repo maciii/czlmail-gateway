@@ -21,7 +21,7 @@ pub trait AdminSessionPort {
     }
 }
 
-fn envelope(status: StatusCode, code: u32, msg: &str, data: Value) -> Response<Value> {
+pub(super) fn envelope(status: StatusCode, code: u32, msg: &str, data: Value) -> Response<Value> {
     let mut result = Response::new(json!({"code":code,"data":data,"msg":msg}));
     *result.status_mut() = status;
     result.headers_mut().insert(
@@ -30,7 +30,7 @@ fn envelope(status: StatusCode, code: u32, msg: &str, data: Value) -> Response<V
     );
     result
 }
-fn rejected() -> Response<Value> {
+pub(super) fn rejected() -> Response<Value> {
     envelope(
         StatusCode::UNAUTHORIZED,
         40100,
@@ -38,7 +38,7 @@ fn rejected() -> Response<Value> {
         json!({}),
     )
 }
-fn failed() -> Response<Value> {
+pub(super) fn failed() -> Response<Value> {
     envelope(
         StatusCode::INTERNAL_SERVER_ERROR,
         50000,
@@ -46,14 +46,14 @@ fn failed() -> Response<Value> {
         json!({}),
     )
 }
-fn fmt_time(s: Option<&str>) -> Result<String, ()> {
+pub(super) fn fmt_time(s: Option<&str>) -> Result<String, ()> {
     let timestamp = canonical(s).ok_or(())?;
     Ok(match timestamp.split_once('.') {
         Some((seconds, _)) => format!("{seconds}Z"),
         None => timestamp,
     })
 }
-fn optional_time(s: Option<String>) -> Result<Option<String>, ()> {
+pub(super) fn optional_time(s: Option<String>) -> Result<Option<String>, ()> {
     s.as_deref().map(|s| fmt_time(Some(s))).transpose()
 }
 
@@ -62,7 +62,17 @@ pub(super) fn route(
     port: &dyn AdminSessionPort,
     req: &Request<Vec<u8>>,
     tasks: Option<&crate::maintenance::DetachedMaintenance>,
+    registry: &std::cell::RefCell<super::registry::Registry>,
 ) -> Option<Response<Value>> {
+    if let Some(target)=super::admin_directory::target(req) {
+        let user=match port.resolve(req) {
+            AdminSession::VerifiedUser(user) if !user.is_empty()=>user,
+            AdminSession::StoreFailure=>return Some(failed()),
+            _=>return Some(rejected()),
+        };
+        let Ok(registry)=registry.try_borrow() else {return Some(failed());};
+        return Some(super::admin_directory::read(db,&registry,&user,target));
+    }
     let me = match (req.method(), req.uri().path()) {
         (&Method::GET, "/api/admin/setup") => {
             return Some(match super::admin_settings::setup(db) {

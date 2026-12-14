@@ -73,13 +73,16 @@ impl<S: UploadIdentitySource> DetachedBlobs<S> {
                     Ok(bytes) => bytes,
                     Err(e) => return error(e),
                 };
-                let requested_type = req.uri().query().and_then(|query| {
-                    query.split('&').find_map(|arg| arg.strip_prefix("type="))
-                }).and_then(unquote);
-                attachment(req, bytes, &name, &media(requested_type.as_deref()))
+                attachment(req, bytes, &name, &download_media(req))
             }
         }
     }
+}
+
+pub(super) fn download_media(req:&Request<Vec<u8>>)->String{
+    let kind=req.uri().query().and_then(|query|
+        query.split('&').find_map(|arg|arg.strip_prefix("type="))).and_then(unquote);
+    media(kind.as_deref())
 }
 
 fn public_name(raw: &str) -> String {
@@ -109,7 +112,7 @@ fn media(raw: Option<&str>) -> String {
     format!("{}/{}",a.to_ascii_lowercase(),b.to_ascii_lowercase())
 }
 
-fn attachment(req: &Request<Vec<u8>>, bytes: Vec<u8>, name: &str, ctype: &str) -> Response<Vec<u8>> {
+pub(super) fn attachment(req: &Request<Vec<u8>>, bytes: Vec<u8>, name: &str, ctype: &str) -> Response<Vec<u8>> {
     let len = bytes.len();
     let mut range = None;
     if let Some(raw) = req.headers().get(header::RANGE).and_then(|v| v.to_str().ok()) {
@@ -163,7 +166,7 @@ pub(super) fn to_wire(response: Response<Value>) -> Response<Vec<u8>> {
     Response::from_parts(parts,out)
 }
 
-fn error(error: UploadError) -> Response<Vec<u8>> {
+pub(super) fn error(error: UploadError) -> Response<Vec<u8>> {
     let json = match error {
         UploadError::NotFound => problem(StatusCode::NOT_FOUND,"about:blank",40421,"blob_not_found","The blob does not exist."),
         UploadError::TooLarge => {

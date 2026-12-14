@@ -71,6 +71,7 @@ impl<D: AccountDelivery> SubmissionWriter<D> {
         Self { account, owner: Mutex::new(Owned { db, delivery, suspended:false }) }
     }
 
+    pub(super) fn write_blocked(&self)->bool{self.owner.lock().map_or(true,|b|b.suspended)}
     pub fn set(&self, args: &Value, ids: &mut BTreeMap<String,String>) -> Result<Value,Value> {
         if args["accountId"].as_str() != Some(self.account.as_str()) {
             return Err(error("accountNotFound",""));

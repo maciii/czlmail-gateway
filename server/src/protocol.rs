@@ -1,5 +1,9 @@
 //! Offline transport-neutral handlers. No listener or production authenticator.
 mod admin_reads;
+mod admin_directory;
+mod owned_dispatch;
+mod cached_mail;
+pub use owned_dispatch::{DetachedRoutes,RouteError};
 mod admin_settings;
 mod admission;
 pub use admin_reads::{AdminSession, AdminSessionPort};
@@ -150,7 +154,8 @@ impl Fixture {
                 false,
                 None,
                 |_, _| {},
-                None,
+                owned_dispatch::Routing::None,
+                |_| false,
                 None,
                 || {
                     Ok((

@@ -51,6 +51,7 @@ impl<B:OwnedEmailChanges> BatchEmailService<B>{
     pub fn new(account:String,port:B)->Self{
         Self{account,writer:Mutex::new(Writer{port,quarantined:false})}
     }
+    pub(super) fn write_blocked(&self)->bool{self.writer.lock().map_or(true,|b|b.quarantined)}
     pub fn update_and_destroy(&self,args:&Value,ids:&BTreeMap<String,String>)->Result<Value,Value>{
         if args["accountId"].as_str()!=Some(self.account.as_str()){return Err(e("accountNotFound",""));}
         let mut owner=self.writer.lock().map_err(|_|e("serverFail",""))?;

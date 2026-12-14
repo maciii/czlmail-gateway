@@ -71,6 +71,25 @@ impl<A: Authenticator> Application<A> {
         Some(blobs.serve(&req, target, &user))
     }
 
+
+    pub(crate) fn route_in_detached_cache_rehearsal(
+        &self,req:Request<Vec<u8>>,root:&Path,lease:&RunnerLease,now:chrono::DateTime<chrono::Utc>,
+    )->Option<Response<Vec<u8>>>{
+        use super::blob_routes::{Target,target,to_wire};
+        let Some(Target::Download{account,id,name})=target(&req)
+            .filter(|t|matches!(t,Target::Download{id,..} if id.starts_with(['m','p'])))
+            else {return self.route(req);};
+        let user=match self.gateway.authorize_detached_blob(&req, account){
+            Ok(user)=>user,
+            Err(failure)=>return Some(to_wire(failure)),
+        };
+        if !self.gateway.event_owner(account,lease).is_ok_and(|owner|owner==user){
+            return Some(to_wire(super::problem(StatusCode::SERVICE_UNAVAILABLE,"about:blank",50310,
+                "upstream_unavailable","The mailbox is unavailable.")));
+        }
+        Some(super::cached_mail::serve(&req,root,account,id,&name,now))
+    }
+
     pub fn event_subscription(
         &self, req: &Request<Vec<u8>>, hub: &super::events::DetachedEventHub,
     ) -> Result<super::events::Subscription, Response<Vec<u8>>> {
@@ -95,7 +114,7 @@ impl<A: Authenticator> Application<A> {
     }
 
     pub fn route(&self, req: Request<Vec<u8>>) -> Option<Response<Vec<u8>>> {
-        self.route_inner(req, None)
+        self.route_inner(req, super::owned_dispatch::Routing::None)
     }
 
     pub fn retire_runner(&mut self, id: &str) {
@@ -107,38 +126,45 @@ impl<A: Authenticator> Application<A> {
     pub fn route_in_detached_keyword_rehearsal<B: super::keyword_writer::KeywordRecoveryBackend>(
         &self, req: Request<Vec<u8>>, mount: &super::keyword_mount::DetachedKeywordMount<B>,
     ) -> Option<Response<Vec<u8>>> {
-        self.route_inner(req, Some(mount))
+        self.route_inner(req, super::owned_dispatch::Routing::Single(mount))
     }
 
     pub fn route_in_detached_mailbox_rehearsal<B: super::mailbox_set::OwnedMailboxPort>(
         &self, req: Request<Vec<u8>>, mount: &super::mailbox_mount::DetachedMailboxMount<B>,
     ) -> Option<Response<Vec<u8>>> {
-        self.route_inner(req, Some(mount))
+        self.route_inner(req, super::owned_dispatch::Routing::Single(mount))
     }
 
     /// Explicit synthetic sender mount; the ordinary route cannot send.
     pub fn route_in_detached_submission_rehearsal<D: super::submission_set::AccountDelivery>(
         &self, req: Request<Vec<u8>>, mount: &super::DetachedSubmissionMount<D>,
     ) -> Option<Response<Vec<u8>>> {
-        self.route_inner(req, Some(mount))
+        self.route_inner(req, super::owned_dispatch::Routing::Single(mount))
     }
 
     pub fn route_in_detached_identity_rehearsal<B: super::identity_set::IdentityCommands>(
         &self, req: Request<Vec<u8>>, mount: &super::DetachedIdentityMount<B>,
     ) -> Option<Response<Vec<u8>>> {
-        self.route_inner(req, Some(mount))
+        self.route_inner(req, super::owned_dispatch::Routing::Single(mount))
     }
 
     pub fn route_in_detached_batch_email_rehearsal<B: super::batch_email::OwnedEmailChanges>(
         &self, req: Request<Vec<u8>>, mount: &super::DetachedBatchEmailMount<B>,
     ) -> Option<Response<Vec<u8>>> {
-        self.route_inner(req, Some(mount))
+        self.route_inner(req, super::owned_dispatch::Routing::Single(mount))
     }
 
     pub fn route_in_detached_import_rehearsal<P: super::email_import::AccountAppender>(
         &self, req: Request<Vec<u8>>, mount:&super::DetachedImportMount<P>,
     )->Option<Response<Vec<u8>>>{
-        self.route_inner(req,Some(mount))
+        self.route_inner(req, super::owned_dispatch::Routing::Single(mount))
+    }
+
+
+    pub fn route_in_detached_bundle_rehearsal(
+        &self,req:Request<Vec<u8>>,routes:&super::DetachedRoutes<'_>,
+    )->Option<Response<Vec<u8>>>{
+        self.route_inner(req,super::owned_dispatch::Routing::Bundle(routes))
     }
 
     /// Owner-side operation; never reachable through HTTP.
@@ -149,7 +175,7 @@ impl<A: Authenticator> Application<A> {
     }
 
     fn route_inner(
-        &self, req: Request<Vec<u8>>, mount: Option<&dyn super::keyword_mount::DetachedMutationMount>,
+        &self, req: Request<Vec<u8>>, mount: super::owned_dispatch::Routing<'_>,
     ) -> Option<Response<Vec<u8>>> {
         let info = self.gateway.info.as_ref()?;
         if req.method() == Method::GET {

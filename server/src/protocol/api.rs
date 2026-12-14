@@ -49,7 +49,8 @@ pub(super) fn dispatch<'a>(
     gateway_info_enabled: bool,
     plain: Option<&super::PlainSections>,
     mut observe: impl FnMut(&str, &str),
-    keyword: Option<&dyn super::keyword_mount::DetachedMutationMount>,
+    mounts: super::owned_dispatch::Routing<'_>,
+    can_write: impl Fn(&dyn super::keyword_mount::DetachedMutationMount)->bool,
     submission: Option<&rusqlite::Connection>,
     load: impl FnOnce() -> Result<(super::session::View, super::catalog::Scope<'a>), ()>,
 ) -> Response<Value> {
@@ -133,6 +134,9 @@ pub(super) fn dispatch<'a>(
     };
     let single_detached_request = body.len() <= 16 * 1024
         && parsed.len() == 1;
+    let bundle_request=body.len()<=16*1024 && parsed.len()<=16;
+    let return_created=created.is_object();
+    if !return_created {created=json!({});}
     let state = &view.state;
     let mut done = Vec::new();
     for (method, args, id) in parsed {
@@ -144,16 +148,33 @@ pub(super) fn dispatch<'a>(
                 if !using.iter().any(|v| v == capability) {
                     return Err(json!({"type":"unknownMethod"}));
                 }
-                let Some(mount) = keyword.filter(|mount| single_detached_request && mount.accepts(&method)) else {
-                    return Err(json!({"type":"unknownMethod"}));
+                use super::owned_dispatch::Routing;
+                let (mount,args)=match mounts{
+                    Routing::Single(mount) if single_detached_request&&mount.accepts(&method)&&can_write(mount)=>{
+                        if args.keys().any(|name|name.starts_with('#')){return Err(json!({"type":"unknownMethod"}));}
+                        let args=Value::Object(args);
+                        if args["accountId"].as_str()!=Some(mount.account()){
+                            return Err(json!({"type":"accountNotFound"}));
+                        }
+                        (mount,args)
+                    }
+                    Routing::Bundle(bundle) if bundle_request=>{
+                        let args=references::resolve(args,&done)?;
+                        let account=args["accountId"].as_str().ok_or_else(||
+                            json!({"type":"accountNotFound"}))?;
+                        // Resolve an account only against the independently
+                        // authenticated catalogue, never from an alias alone.
+                        scope.lookup(&args["accountId"])?;
+                        let mount=bundle.find(&method,account).filter(|m|can_write(*m))
+                            .ok_or_else(||json!({"type":"unknownMethod"}))?;
+                        if bundle.blocked(account){
+                            return Err(json!({"type":"serverFail",
+                                "description":"An account write requires reconciliation; do not retry automatically."}));
+                        }
+                        (mount,args)
+                    }
+                    _=>return Err(json!({"type":"unknownMethod"})),
                 };
-                if args.keys().any(|name| name.starts_with('#')) {
-                    return Err(json!({"type":"unknownMethod"}));
-                }
-                let args = Value::Object(args);
-                if args["accountId"].as_str() != Some(mount.account()) {
-                    return Err(json!({"type":"accountNotFound"}));
-                }
                 scope.lookup(&args["accountId"])?;
                 observe(&method, &id);
                 return mount.invoke(&args, &mut created);
@@ -190,7 +211,7 @@ pub(super) fn dispatch<'a>(
         done.push(response);
     }
     let mut out = json!({"methodResponses":done,"sessionState":state});
-    if created.as_object().is_some_and(|m| !m.is_empty()) {
+    if return_created && created.as_object().is_some_and(|m| !m.is_empty()) {
         out["createdIds"] = created;
     }
     success(out)
