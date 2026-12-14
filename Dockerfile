@@ -42,13 +42,16 @@ ENV RUSTUP_TOOLCHAIN=${RUST_VERSION} \
     CARGO_TERM_COLOR=never
 
 # Dependencies first: a stub crate with the real manifest, so source edits reuse this layer.
+# The manifest names a bench target; cargo refuses a manifest whose target file is missing,
+# so an empty one stays in place for the real build too.
 COPY server/Cargo.toml server/Cargo.lock server/rust-toolchain.toml ./
 RUN grep -q "^channel = \"${RUST_VERSION}\"" rust-toolchain.toml \
     || { echo "RUST_VERSION ${RUST_VERSION} does not match server/rust-toolchain.toml" >&2; exit 1; }
 RUN --mount=type=cache,target=/usr/local/cargo/registry,id=czlmail-gateway-cargo-registry-${TARGETARCH},sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,id=czlmail-gateway-cargo-git-${TARGETARCH},sharing=locked \
     --mount=type=cache,target=/src/target,id=czlmail-gateway-target-${TARGETARCH},sharing=locked \
-    mkdir -p src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs \
+    mkdir -p src benches && echo 'fn main() {}' > src/main.rs && touch src/lib.rs \
+ && cp src/main.rs benches/gateway_compare.rs \
  && cargo zigbuild --release --locked --target "$(cat /rust-target)" \
  && rm -rf src
 

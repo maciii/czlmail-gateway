@@ -10,7 +10,7 @@ license = "AGPL-3.0-only"
 name = "gateway"
 path = "src/main.rs"
 
-# Go vs Rust comparison (startup, memory, sync, JMAP, push); see the file header.
+# Compares gateway binaries (startup, memory, sync, JMAP, push); see the file header.
 [[bench]]
 name = "gateway_compare"
 harness = false
