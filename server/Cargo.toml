@@ -10,6 +10,11 @@ license = "AGPL-3.0-only"
 name = "gateway"
 path = "src/main.rs"
 
+# Go vs Rust comparison (startup, memory, sync, JMAP, push); see the file header.
+[[bench]]
+name = "gateway_compare"
+harness = false
+
 [features]
 # Test helpers other packages' tests import (fake servers, Dovecot fixtures).
 test-support = ["dep:tempfile"]

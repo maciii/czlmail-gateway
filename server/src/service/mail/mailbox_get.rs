@@ -68,6 +68,10 @@ pub(super) struct MailboxCounts {
 /// neither $seen nor $draft. A thread is unread for a mailbox when it has an
 /// unread email outside Trash and Junk; for Trash and Junk themselves unread
 /// emails anywhere count. Orphans are not there.
+///
+/// The unread thread sets are tested with `IN (SELECT ...)`, which SQLite
+/// builds once as an indexed list; a LEFT JOIN on the CTEs scanned them for
+/// every membership row (quadratic: seconds for a few thousand messages).
 const MAILBOX_COUNTS_SQL: &str = "
 WITH bin AS (SELECT id FROM mailboxes WHERE role IN ('trash', 'junk')),
 unread AS (SELECT id, thread_id FROM emails WHERE seen = 0 AND draft = 0 AND orphaned_from = ''),
@@ -78,12 +82,12 @@ SELECT ms.mailbox_id AS mailbox_id,
        COUNT(*) AS total_emails,
        SUM(CASE WHEN e.seen = 0 AND e.draft = 0 THEN 1 ELSE 0 END) AS unread_emails,
        COUNT(DISTINCT e.thread_id) AS total_threads,
-       COUNT(DISTINCT CASE WHEN ms.mailbox_id IN (SELECT id FROM bin) THEN uta.thread_id ELSE ut.thread_id END) AS unread_threads
+       COUNT(DISTINCT CASE WHEN ms.mailbox_id IN (SELECT id FROM bin)
+                           THEN CASE WHEN e.thread_id IN (SELECT thread_id FROM ut_all) THEN e.thread_id END
+                           ELSE CASE WHEN e.thread_id IN (SELECT thread_id FROM ut) THEN e.thread_id END END) AS unread_threads
 FROM memberships ms
 JOIN mailboxes b ON b.id = ms.mailbox_id AND b.hidden = 0
 JOIN emails e ON e.id = ms.email_id AND e.orphaned_from = ''
-LEFT JOIN ut ON ut.thread_id = e.thread_id
-LEFT JOIN ut_all uta ON uta.thread_id = e.thread_id
 GROUP BY ms.mailbox_id";
 
 pub(super) async fn query_mailboxes(

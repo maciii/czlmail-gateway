@@ -5,7 +5,7 @@ use std::task::{Context, Poll};
 
 use sqlx::{AssertSqlSafe, SqlitePool};
 use tokio::fs::File;
-use tokio::io::{AsyncRead, AsyncReadExt, ReadBuf};
+use tokio::io::{AsyncRead, ReadBuf};
 use tokio::task::JoinError;
 
 use super::body::{BodyLists, build_body};
@@ -44,8 +44,11 @@ pub(super) async fn load_messages(
 ) -> Result<HashMap<String, Message>, Error> {
     let mut out: HashMap<String, Message> = HashMap::with_capacity(ids.len());
     for part in ids.chunks(500) {
+        // `+` keeps SQLite off idx_emails_orphaned_from: nearly every row has
+        // '', and without statistics the planner (3.50) scanned the whole
+        // table through that index instead of looking up the ids.
         let sql = format!(
-            "SELECT * FROM emails WHERE id IN ({}) AND orphaned_from = ''",
+            "SELECT * FROM emails WHERE id IN ({}) AND +orphaned_from = ''",
             placeholders(part.len())
         );
         let mut q = sqlx::query(AssertSqlSafe(sql));
@@ -140,9 +143,23 @@ impl Service {
         } else {
             limit
         };
-        let f = self.open_section(a, &m.row.id, section).await?;
-        let mut out = Vec::new();
-        f.take(limit).read_to_end(&mut out).await?;
+        let f = self
+            .open_section(a, &m.row.id, section)
+            .await?
+            .into_std()
+            .await;
+        // One trip to the blocking pool: through tokio's File every read is
+        // one, and read_to_end starts at 32 bytes and doubles, so a 20 KB
+        // section took about ten.
+        let out = tokio::task::spawn_blocking(move || -> io::Result<Vec<u8>> {
+            use std::io::Read;
+            let len = f.metadata().map_or(0, |md| md.len()).min(limit);
+            let mut out = Vec::with_capacity(usize::try_from(len).unwrap_or(0) + 1);
+            f.take(limit).read_to_end(&mut out)?;
+            Ok(out)
+        })
+        .await
+        .map_err(io::Error::other)??;
         Ok(out)
     }
 

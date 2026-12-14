@@ -204,12 +204,12 @@ impl Upstream {
                     )
                     .await?;
                 }
-                let infos = self.idx.folder_uids(mbox_id).await?;
+                let uid_list: Vec<u32> = list.iter().map(|p| p.uid).collect();
+                let infos = self.idx.uid_keywords(mbox_id, &uid_list).await?;
                 commit(&self.idx, &mut states, async |tx: &mut Tx| {
                     for p in list {
-                        let mut kw = mailindex::parse_keywords(
-                            infos.get(&p.uid).map_or("", |i| i.keywords.as_str()),
-                        );
+                        let mut kw =
+                            mailindex::parse_keywords(infos.get(&p.uid).map_or("", String::as_str));
                         for k in add {
                             kw.set(k.to_lowercase());
                         }

@@ -277,6 +277,9 @@ pub fn upstream_path(data_dir: &Path, account_id: &str) -> Result<PathBuf, Error
         .join(format!("{account_id}.sqlite")))
 }
 
+/// The most of an index file read through mmap.
+const MMAP_SIZE: u64 = 256 << 20;
+
 /// Opens (and creates) one upstream's database with the gateway's
 /// pragmas. Writers start their transactions with BEGIN IMMEDIATE.
 pub(crate) async fn open_upstream(path: &Path) -> Result<SqlitePool, Error> {
@@ -290,7 +293,13 @@ pub(crate) async fn open_upstream(path: &Path) -> Result<SqlitePool, Error> {
         .journal_mode(SqliteJournalMode::Wal)
         .busy_timeout(Duration::from_secs(5))
         .foreign_keys(true)
-        .synchronous(SqliteSynchronous::Normal);
+        .synchronous(SqliteSynchronous::Normal)
+        // Reads go through a shared memory map instead of each connection's
+        // 2 MB page cache: an index of a few thousand messages is bigger than
+        // that, so Email/query re-read every page from the file on each call
+        // (30 ms instead of 3 ms at 5,000 messages). The map is address space,
+        // not memory; it only covers the file's size.
+        .pragma("mmap_size", MMAP_SIZE.to_string());
     SqlitePoolOptions::new()
         .connect_with(opts)
         .await

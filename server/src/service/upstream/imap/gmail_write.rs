@@ -348,7 +348,7 @@ impl Gmail {
             let marks = vec!["?"; chunk.len()].join(", ");
             let sql = format!(
                 "SELECT id, upstream_id, trash_labels FROM emails \
-                 WHERE id IN ({marks}) AND orphaned_from = ''"
+                 WHERE id IN ({marks}) AND +orphaned_from = ''"
             );
             let mut q = sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
                 sqlx::AssertSqlSafe(sql),
