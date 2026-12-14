@@ -45,8 +45,8 @@ ENV RUSTUP_TOOLCHAIN=${RUST_VERSION} \
 COPY server/Cargo.toml server/Cargo.lock server/rust-toolchain.toml ./
 RUN grep -q "^channel = \"${RUST_VERSION}\"" rust-toolchain.toml \
     || { echo "RUST_VERSION ${RUST_VERSION} does not match server/rust-toolchain.toml" >&2; exit 1; }
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,id=czlmail-gateway-cargo-registry-${TARGETARCH},sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,id=czlmail-gateway-cargo-git-${TARGETARCH},sharing=locked \
     --mount=type=cache,target=/src/target,id=czlmail-gateway-target-${TARGETARCH},sharing=locked \
     mkdir -p src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs \
  && cargo zigbuild --release --locked --target "$(cat /rust-target)" \
@@ -55,8 +55,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 COPY server/src ./src
 COPY server/migrations ./migrations
 ARG VERSION=dev
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,id=czlmail-gateway-cargo-registry-${TARGETARCH},sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,id=czlmail-gateway-cargo-git-${TARGETARCH},sharing=locked \
     --mount=type=cache,target=/src/target,id=czlmail-gateway-target-${TARGETARCH},sharing=locked \
     touch src/main.rs src/lib.rs \
  && GATEWAY_VERSION="${VERSION}" cargo zigbuild --release --locked --bin gateway --target "$(cat /rust-target)" \
