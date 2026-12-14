@@ -10,7 +10,6 @@
 mod app;
 mod google;
 mod microsoft;
-pub mod ms_identity;
 mod provider;
 mod token;
 
@@ -21,6 +20,7 @@ pub use provider::{
     TLS_IMPLICIT, TLS_NONE, TLS_STARTTLS, WithTenantFn, all, register,
 };
 pub use token::{Client, Token, TokenAccount, new_verifier, s256_challenge};
+pub(crate) use token::{Values, path_escape};
 
 #[cfg(feature = "test-support")]
 pub(crate) use token::query_escape;

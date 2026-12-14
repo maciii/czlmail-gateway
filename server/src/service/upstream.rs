@@ -13,7 +13,10 @@
 //! cleanly.
 
 mod errors;
+pub mod imap;
+pub mod microsoft;
 mod optional;
+mod runner;
 mod send;
 
 use std::collections::HashMap;
@@ -39,6 +42,7 @@ pub use optional::{
     Identity, IdentitySource, MailboxSetter, MessageSender, SearchFilter, SendOptions, SendResult,
     TextSearcher, search_filter_of,
 };
+pub use runner::{Events, Runner, Status, Timing};
 pub use send::{
     DeliveryResult, FileSentRequest, FileSentResult, LATE_COPY_WINDOW, LearnedFn, Outgoing,
     RecipientResult, SENT_COPY_AUTO, SENT_COPY_GATEWAY, SENT_COPY_SERVER, SENT_COPY_WAIT,
@@ -383,10 +387,13 @@ struct Registry {
 
 /// The built-in kinds, registered on first use.
 static REGISTRY: LazyLock<RwLock<Registry>> = LazyLock::new(|| {
-    RwLock::new(Registry {
-        factories: HashMap::new(),
-        probers: HashMap::new(),
-    })
+    let mut factories: HashMap<String, Factory> = HashMap::new();
+    let mut probers: HashMap<String, Prober> = HashMap::new();
+    factories.insert(KIND_IMAP.to_owned(), imap::factory);
+    probers.insert(KIND_IMAP.to_owned(), imap::prober);
+    factories.insert(KIND_MICROSOFT.to_owned(), microsoft::new);
+    probers.insert(KIND_MICROSOFT.to_owned(), microsoft::prober);
+    RwLock::new(Registry { factories, probers })
 });
 
 /// Makes a kind available (tests replace a built-in kind with it).

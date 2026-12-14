@@ -675,7 +675,7 @@ mod tests {
         async fn microsoft_exchange_and_errors() {
             let s = oauthtest::Server::start().await;
             s.set_authorize_user("me@outlook.com");
-            s.set_tenant_id(crate::service::oauth::ms_identity::PERSONAL_TENANT);
+            s.set_tenant_id(crate::service::upstream::microsoft::PERSONAL_TENANT);
             let c = client(&s, "microsoft");
             let hc = oauthtest::http_client();
             let verifier = new_verifier();

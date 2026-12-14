@@ -4,11 +4,11 @@ use futures_util::FutureExt as _;
 use futures_util::future::BoxFuture;
 
 use super::app::ADMIN_CONSENT_STATE;
-use super::ms_identity as ms;
 use super::provider::{
     Endpoint, Error, KIND_MICROSOFT, Provider, SENT_COPY_SERVER, TLS_IMPLICIT, TLS_STARTTLS,
 };
 use super::token::Token;
+use crate::service::upstream::microsoft as ms;
 
 /// Microsoft 365 and Outlook.com: IMAP and SMTP with XOAUTH2 against Exchange
 /// Online. The app is registered in Microsoft Entra for "any organizational

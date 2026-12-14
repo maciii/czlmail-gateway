@@ -3,33 +3,12 @@ use std::sync::{LazyLock, PoisonError, RwLock};
 
 use futures_util::future::BoxFuture;
 
-use super::ms_identity::TokenError;
 use super::token::Token;
 use super::{google, microsoft};
+use crate::service::upstream::microsoft::TokenError;
 
-/// Upstream kind of Gmail mailboxes (`upstream.KindGmail`).
-pub const KIND_GMAIL: &str = "gmail";
-/// Upstream kind of Microsoft 365 / Outlook.com mailboxes (`upstream.KindMicrosoft`).
-pub const KIND_MICROSOFT: &str = "microsoft";
-/// Sent-copy strategy of upstreams whose server files sent mail itself
-/// (`upstream.SentCopyServer`).
-pub const SENT_COPY_SERVER: &str = "server";
-
-/// TLS modes of [`Endpoint::tls`] (`imapc.TLS*`).
-pub const TLS_IMPLICIT: &str = "tls";
-pub const TLS_STARTTLS: &str = "starttls";
-pub const TLS_NONE: &str = "plain";
-
-/// A mail server of an upstream (`upstream.Endpoint`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Endpoint {
-    pub host: String,
-    pub port: u16,
-    /// [`TLS_IMPLICIT`], [`TLS_STARTTLS`] or [`TLS_NONE`].
-    pub tls: String,
-    pub username: String,
-    pub password: String,
-}
+pub use crate::pkg::imapc::{TLS_IMPLICIT, TLS_NONE, TLS_STARTTLS};
+pub use crate::service::upstream::{Endpoint, KIND_GMAIL, KIND_MICROSOFT, SENT_COPY_SERVER};
 
 /// Picks the servers of a new upstream by its grant.
 pub type ServersFn = fn(p: &Provider, tok: &Token) -> (Endpoint, Endpoint);
