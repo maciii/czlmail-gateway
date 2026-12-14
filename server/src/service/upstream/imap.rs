@@ -64,6 +64,8 @@ mod move_test;
 mod objectid_test;
 #[cfg(test)]
 mod send_test;
+#[cfg(test)]
+mod watch_test;
 
 use std::error::Error as StdError;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};

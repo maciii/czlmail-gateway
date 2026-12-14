@@ -55,7 +55,11 @@ impl Upstream {
             })
         };
         let session = async {
-            let mut c = self.dial_with(Some(on_event)).await?;
+            // Stopping must not wait for a server that does not answer the dial.
+            let mut c = tokio::select! {
+                c = self.dial_with(Some(on_event)) => c?,
+                () = stop.cancelled() => return Ok(()),
+            };
             let res = self.watch_on(&mut c, stop, &selected).await;
             if stop.is_cancelled() {
                 c.logout().await;
