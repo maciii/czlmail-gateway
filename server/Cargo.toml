@@ -1,38 +1,49 @@
 [package]
 name = "czlmail-gateway"
-version = "0.1.0"
+version = "0.0.0"
 publish = false
 edition = "2024"
 rust-version = "1.100"
+license = "AGPL-3.0-only"
 
 [[bin]]
-name = "gateway-rust-candidate"
-path = "src/bin/gateway-rust-candidate.rs"
-required-features = ["candidate-cli"]
-
-[features]
-provider-source = ["legacy-keyring","dep:rustls","dep:webpki-roots"]
-candidate-cli = ["socket-host","legacy-keyring","dep:ctrlc"]
-socket-host = ["offline-protocol"]
-legacy-keyring = ["offline-protocol","dep:ring","dep:base64","dep:zeroize"]
-offline-protocol = ["dep:http","dep:serde","dep:sha2","dep:chrono","dep:argon2","dep:headers"]
+name = "gateway"
+path = "src/main.rs"
 
 [dependencies]
-rustls = { version = "=0.23.35", default-features = false, features = ["std","ring","tls12"], optional = true }
-webpki-roots = { version = "=1.0.4", optional = true }
-ctrlc = { version = "=3.4.7", features = ["termination"], optional = true }
-ring = { version = "=0.17.14", optional = true }
-base64 = { version = "=0.22.1", optional = true }
-zeroize = { version = "=1.8.2", optional = true }
-headers = { version = "=0.4.1", optional = true }
-argon2 = { version = "=0.5.3", default-features = false, features = ["alloc","password-hash"], optional = true }
-chrono = { version = "=0.4.42", default-features = false, features = ["std"], optional = true }
-http = { version = "1", optional = true }
-serde = { version = "1", features = ["derive"], optional = true }
-sha2 = { version = "0.11", optional = true }
-rusqlite = { version = "0.37", features = ["bundled"] }
-serde_json = "1"
-thiserror = "2"
+axum = "0.8.9"
+bytes = "1.12.2"
+chrono = { version = "0.4.46", default-features = false, features = ["std", "clock", "serde"] }
+futures-util = "0.3.34"
+http = "1.6.0"
+rust-web-utils = { version = "0.1.3", features = ["axum", "tower", "bootutil-rustls"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "chrono"] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-util", "fs"] }
+tokio-util = "0.7.20"
+tower = "0.5.3"
+tower-http = { version = "0.7.1", features = ["trace", "limit", "timeout", "catch-panic"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["json"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+
+# 发布镜像跑在小内存 VPS 上: 体积与启动内存优先于编译耗时。
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"
+
+# 依赖不需要完整调试信息, 减小 target/ 体积。
+[profile.dev.package."*"]
+debug = false
