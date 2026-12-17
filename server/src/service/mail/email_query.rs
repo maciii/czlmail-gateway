@@ -391,10 +391,8 @@ impl<'a> QueryBuilder<'a> {
                 ("subject", &f.subject),
             ] {
                 if let Some(v) = v {
-                    add(
-                        format!("lower(emails.{col}) LIKE ? ESCAPE '\\'"),
-                        vec![Arg::Text(like_pattern(v))],
-                    );
+                    let e = folded_contains(&[col], v);
+                    add(e.sql, e.args);
                 }
             }
             if let Some(q) = f.upstream_part() {
@@ -402,11 +400,41 @@ impl<'a> QueryBuilder<'a> {
                     Some(mb) => vec![resolve_id(self.call, mb).0],
                     None => Vec::new(),
                 };
-                let ids = self.s.search(self.a, mailboxes, &q).await?;
-                add(
-                    "emails.id IN (SELECT value FROM json_each(?))".to_string(),
-                    vec![Arg::Text(json_list(&ids))],
-                );
+                // A text-only condition also matches the index's addresses,
+                // subject and preview without regard to accents: servers
+                // match accents exactly ("novak" misses "Nováková"), and
+                // Exchange cannot search accented text at all.
+                let index_text = f
+                    .text
+                    .as_ref()
+                    .filter(|_| f.body.is_none() && f.bcc.is_none() && f.header.is_empty());
+                let ids = match self.s.search(self.a, mailboxes, &q).await {
+                    Ok(ids) => ids,
+                    Err(Error::Method(me))
+                        if index_text.is_some() && me.type_ == "unsupportedFilter" =>
+                    {
+                        Vec::new()
+                    }
+                    Err(e) => return Err(e),
+                };
+                match index_text {
+                    Some(t) => {
+                        let e = folded_contains(&INDEX_TEXT_COLUMNS, t);
+                        let mut a = vec![Arg::Text(json_list(&ids))];
+                        a.extend(e.args);
+                        add(
+                            format!(
+                                "(emails.id IN (SELECT value FROM json_each(?)) OR {})",
+                                e.sql
+                            ),
+                            a,
+                        );
+                    }
+                    None => add(
+                        "emails.id IN (SELECT value FROM json_each(?))".to_string(),
+                        vec![Arg::Text(json_list(&ids))],
+                    ),
+                }
             }
             if conds.is_empty() {
                 return Ok(SqlExpr::plain("1"));
@@ -430,6 +458,82 @@ fn keyword_expr(tbl: &str, kw: &str) -> SqlExpr {
             sql: format!("EXISTS (SELECT 1 FROM json_each({tbl}.keywords) WHERE key = ?)"),
             args: vec![Arg::Text(kw)],
         },
+    }
+}
+
+/// The index columns a `text` condition also matches (accent-insensitive).
+const INDEX_TEXT_COLUMNS: [&str; 5] = ["from_addr", "to_addr", "cc", "subject", "preview"];
+
+/// Latin letters with diacritics and what search folds them to, so "novak"
+/// finds "Nováková" and "NOVÁK" finds "novák".
+#[rustfmt::skip]
+const FOLDS: &[(char, &str)] = &[
+    ('á', "a"), ('à', "a"), ('â', "a"), ('ä', "a"), ('ã', "a"), ('å', "a"), ('ą', "a"), ('ă', "a"),
+    ('č', "c"), ('ć', "c"), ('ç', "c"),
+    ('ď', "d"), ('đ', "d"),
+    ('é', "e"), ('è', "e"), ('ê', "e"), ('ë', "e"), ('ě', "e"), ('ę', "e"),
+    ('í', "i"), ('ì', "i"), ('î', "i"), ('ï', "i"),
+    ('ĺ', "l"), ('ľ', "l"), ('ł', "l"),
+    ('ň', "n"), ('ń', "n"), ('ñ', "n"),
+    ('ó', "o"), ('ò', "o"), ('ô', "o"), ('ö', "o"), ('õ', "o"), ('ő', "o"), ('ø', "o"),
+    ('ŕ', "r"), ('ř', "r"),
+    ('š', "s"), ('ś', "s"), ('ş', "s"), ('ș', "s"), ('ß', "ss"),
+    ('ť', "t"), ('ţ', "t"), ('ț', "t"),
+    ('ú', "u"), ('ù', "u"), ('û', "u"), ('ü', "u"), ('ů', "u"), ('ű', "u"),
+    ('ý', "y"), ('ÿ', "y"),
+    ('ž', "z"), ('ź', "z"), ('ż', "z"),
+];
+
+/// `s` lower-cased with [`FOLDS`] applied.
+fn fold(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars().flat_map(char::to_lowercase) {
+        match FOLDS.iter().find(|(c, _)| *c == ch) {
+            Some((_, plain)) => out.push_str(plain),
+            None => out.push(ch),
+        }
+    }
+    out
+}
+
+/// SQL that folds `expr` as [`fold`] does. SQLite's lower() knows ASCII
+/// only, so the capitals of [`FOLDS`] are replaced as well.
+fn fold_sql(expr: &str) -> String {
+    let mut sql = format!("lower({expr})");
+    for (c, plain) in FOLDS {
+        let mut upper = c.to_uppercase();
+        let cap = match (upper.next(), upper.next()) {
+            (Some(u), None) if u != *c => Some(u),
+            _ => None,
+        };
+        for v in std::iter::once(*c).chain(cap) {
+            sql = format!("replace({sql}, '{v}', '{plain}')");
+        }
+    }
+    sql
+}
+
+/// The `emails` rows whose columns `cols` contain `v`, ignoring case and
+/// accents: through the trigram index `email_text` (see mailindex::schema)
+/// from three characters on, by a scan for shorter values.
+fn folded_contains(cols: &[&str], v: &str) -> SqlExpr {
+    if v.chars().count() >= 3 {
+        let phrase = format!("\"{}\"", v.replace('"', "\"\""));
+        return SqlExpr {
+            sql: "emails.rowid IN (SELECT rowid FROM email_text WHERE email_text MATCH ?)"
+                .to_string(),
+            args: vec![Arg::Text(format!("{{{}}} : {phrase}", cols.join(" ")))],
+        };
+    }
+    let pattern = like_pattern(&fold(v));
+    let sql = cols
+        .iter()
+        .map(|c| format!("{} LIKE ? ESCAPE '\\'", fold_sql(&format!("emails.{c}"))))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    SqlExpr {
+        sql: format!("({sql})"),
+        args: cols.iter().map(|_| Arg::Text(pattern.clone())).collect(),
     }
 }
 

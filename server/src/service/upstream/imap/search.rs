@@ -191,7 +191,10 @@ mod tests {
         let got = ascii_fallback(&q(&["Financování AMENIT", "faktura"])).unwrap();
         assert_eq!(got.text, vec!["Financov", "AMENIT", "faktura"]);
         assert_eq!(ascii_fallback(&q(&["příloha"])).unwrap().text, vec!["loha"]);
-        assert_eq!(ascii_fallback(&q(&["pan Kubečka"])).unwrap().text, vec!["pan Kube"]);
+        assert_eq!(
+            ascii_fallback(&q(&["pan Kubečka"])).unwrap().text,
+            vec!["pan Kube"]
+        );
     }
 
     #[test]
@@ -209,7 +212,10 @@ mod tests {
     #[test]
     fn ascii_fallback_splits_header_values() {
         let got = ascii_fallback(&SearchQuery {
-            header: vec![vec!["Subject".to_owned(), "Financování AMENIT".to_owned()], vec!["X-Flag".to_owned()]],
+            header: vec![
+                vec!["Subject".to_owned(), "Financování AMENIT".to_owned()],
+                vec!["X-Flag".to_owned()],
+            ],
             ..SearchQuery::default()
         })
         .unwrap();

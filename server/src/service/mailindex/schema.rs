@@ -213,6 +213,41 @@ pub fn create_statements() -> Vec<String> {
 }
 
 /// Creates missing tables, columns and indexes, as AutoMigrate does.
+/// Case- and accent-insensitive substring search over the addresses, subject
+/// and preview of `emails` ("novak" finds "Nováková"): a trigram FTS5 table
+/// keyed by the emails rowid, kept by triggers, filled once from the rows
+/// already there. Servers cannot do this (Exchange searches US-ASCII only).
+const EMAIL_TEXT: &[&str] = &[
+    "CREATE VIRTUAL TABLE email_text USING fts5(from_addr, to_addr, cc, subject, preview, \
+     tokenize = 'trigram remove_diacritics 1')",
+    "CREATE TRIGGER email_text_insert AFTER INSERT ON emails BEGIN \
+     INSERT OR REPLACE INTO email_text(rowid, from_addr, to_addr, cc, subject, preview) \
+     VALUES (new.rowid, new.from_addr, new.to_addr, new.cc, new.subject, new.preview); END",
+    "CREATE TRIGGER email_text_delete AFTER DELETE ON emails BEGIN \
+     DELETE FROM email_text WHERE rowid = old.rowid; END",
+    "CREATE TRIGGER email_text_update AFTER UPDATE OF from_addr, to_addr, cc, subject, preview \
+     ON emails BEGIN \
+     INSERT OR REPLACE INTO email_text(rowid, from_addr, to_addr, cc, subject, preview) \
+     VALUES (new.rowid, new.from_addr, new.to_addr, new.cc, new.subject, new.preview); END",
+    "INSERT INTO email_text(rowid, from_addr, to_addr, cc, subject, preview) \
+     SELECT rowid, from_addr, to_addr, cc, subject, preview FROM emails",
+];
+
+async fn migrate_email_text(db: &mut SqliteConnection) -> Result<(), sqlx::Error> {
+    let exists: Option<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'email_text'",
+    )
+    .fetch_optional(&mut *db)
+    .await?;
+    if exists.is_some() {
+        return Ok(());
+    }
+    for stmt in EMAIL_TEXT {
+        sqlx::query(AssertSqlSafe(*stmt)).execute(&mut *db).await?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn migrate(db: &mut SqliteConnection) -> Result<(), sqlx::Error> {
     for t in TABLES {
         let exists: Option<String> =
@@ -257,7 +292,7 @@ pub(crate) async fn migrate(db: &mut SqliteConnection) -> Result<(), sqlx::Error
             }
         }
     }
-    Ok(())
+    migrate_email_text(db).await
 }
 
 fn valid_account_id(id: &str) -> bool {
