@@ -100,22 +100,28 @@ fn is_bad_charset(se: &imapc::StatusError) -> bool {
 const MIN_ASCII_PART: usize = 3;
 
 /// `q` for a server that searches US-ASCII only (Exchange answers CHARSET
-/// UTF-8 with BADCHARSET): every non-ASCII value becomes its ASCII runs, each
-/// one a separate key ("Financování" → "Financov", "Kubečka" → "Kube"). The
-/// server matches substrings, so the result holds every message the original
-/// query matches, plus a few more. `None` when a value has no run of
-/// [`MIN_ASCII_PART`] characters (or a header name is not ASCII): such a query
-/// cannot be run on the server.
+/// UTF-8 with BADCHARSET): every non-ASCII value becomes one key for each of
+/// its words, a word with non-ASCII letters cut to the ASCII letters it starts
+/// with ("Financování" → "Financov", "Kubečka" → "Kube"). Only the start of a
+/// word is kept, never a part from its middle: a server may match substrings
+/// or the starts of words, and the start is found either way. The result
+/// holds every message the original query matches, plus more. `None` when a
+/// value has no word starting with [`MIN_ASCII_PART`] ASCII characters (or a
+/// header name is not ASCII): such a query cannot be run on the server.
 fn ascii_fallback(q: &SearchQuery) -> Option<SearchQuery> {
     fn parts(v: &str) -> Option<Vec<String>> {
         if v.is_ascii() {
             return Some(vec![v.to_owned()]);
         }
         let out: Vec<String> = v
-            .split(|ch: char| !ch.is_ascii())
-            .map(str::trim)
-            .filter(|p| p.len() >= MIN_ASCII_PART)
-            .map(str::to_owned)
+            .split_whitespace()
+            .filter_map(|word| {
+                if word.is_ascii() {
+                    return Some(word.to_owned());
+                }
+                let start = &word[..word.find(|ch: char| !ch.is_ascii())?];
+                (start.len() >= MIN_ASCII_PART).then(|| start.to_owned())
+            })
             .collect();
         (!out.is_empty()).then_some(out)
     }
@@ -190,10 +196,14 @@ mod tests {
     fn ascii_fallback_keeps_the_ascii_runs() {
         let got = ascii_fallback(&q(&["Financování AMENIT", "faktura"])).unwrap();
         assert_eq!(got.text, vec!["Financov", "AMENIT", "faktura"]);
-        assert_eq!(ascii_fallback(&q(&["příloha"])).unwrap().text, vec!["loha"]);
         assert_eq!(
             ascii_fallback(&q(&["pan Kubečka"])).unwrap().text,
-            vec!["pan Kube"]
+            vec!["pan", "Kube"]
+        );
+        // Only the start of a word: "ka" and "loha" are from the middle.
+        assert_eq!(
+            ascii_fallback(&q(&["Kubečková příloha"])).unwrap().text,
+            vec!["Kube"]
         );
     }
 
@@ -201,6 +211,7 @@ mod tests {
     fn ascii_fallback_gives_up_without_a_usable_run() {
         assert_eq!(ascii_fallback(&q(&["čí"])), None);
         assert_eq!(ascii_fallback(&q(&["žluťoučký"])), None);
+        assert_eq!(ascii_fallback(&q(&["příloha"])), None);
         assert_eq!(ascii_fallback(&q(&["faktura", "čí"])), None);
         let header = SearchQuery {
             header: vec![vec!["Předmět".to_owned(), "x".to_owned()]],

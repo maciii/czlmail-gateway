@@ -733,7 +733,18 @@ async fn query_ignores_accents() {
     }
     assert_eq!(e.query(json!({"from": "novakova"})).await, vec![id.clone()]);
     assert_eq!(e.query(json!({"subject": "JIČÍN"})).await, vec![id.clone()]);
+    // Two letters are too short for the index: a scan, exact about accents.
     assert_eq!(e.query(json!({"subject": "ČÍ"})).await, vec![id.clone()]);
+    assert!(e.query(json!({"subject": "ci"})).await.is_empty());
+    // The index holds names and addresses, not the JSON they are stored in.
+    for key in ["mail", "name", "email"] {
+        assert!(e.query(json!({"text": key})).await.is_empty(), "{key}");
+        assert!(e.query(json!({"from": key})).await.is_empty(), "{key}");
+    }
+    assert_eq!(
+        e.query(json!({"from": "jana@example"})).await,
+        vec![id.clone()]
+    );
     // The server still answers what the index lacks (the body).
     assert_eq!(e.query(json!({"text": "dobry"})).await, vec![id.clone()]);
     assert!(e.query(json!({"text": "novy"})).await.is_empty());
